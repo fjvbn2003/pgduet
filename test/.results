@@ -1,0 +1,318 @@
+PASS	t00_init	init --all refuses when a table has no primary key
+PASS	t00_init	the refusal names the table
+PASS	t00_init	a refused init changed nothing on A
+PASS	t00_init	a refused init changed nothing on B
+PASS	t00_init	init rejects a table name that is not a plain identifier
+PASS	t00_init	init --tables acct --copy-schema succeeds
+PASS	t00_init	initial copy did not raise the copy_data/origin warning
+PASS	t00_init	the 1000 existing rows were copied to B
+PASS	t00_init	pre-existing rows carry the base version (node 0)
+PASS	t00_init	subscription on A uses origin = none
+PASS	t00_init	subscription on B uses origin = none
+PASS	t00_init	subscriptions connect with a timeout and TCP keepalives
+PASS	t00_init	the table without a key is not published
+PASS	t00_init	node A hands out an odd id after existing data (1001)
+PASS	t00_init	node B hands out an even id after existing data (1002)
+PASS	t00_init	new ids are above the copied ones
+PASS	t00_init	converged: writes on both nodes after init
+PASS	t00_init	an update made on B reached A with B's stamp
+PASS	t00_init	row count after init writes
+PASS	t00_init	a second init is refused (already set up)
+PASS	t01_basic	ddl registered the new table on A
+PASS	t01_basic	ddl refreshed the subscription on B
+PASS	t01_basic	converged: inserts of different rows
+PASS	t01_basic	200 rows on both
+PASS	t01_basic	rows written on A carry node 1 on both sides
+PASS	t01_basic	converged: updates and deletes of different rows
+PASS	t01_basic	160 rows left on both
+PASS	t01_basic	A's update of a row from B arrived
+PASS	t01_basic	B's update of a row from A arrived
+PASS	t01_basic	no conflict was logged
+PASS	t01_basic	tuple counters on A stay still while idle (200/100/40)
+PASS	t01_basic	tuple counters on B stay still while idle (200/100/40)
+PASS	t01_basic	A performed every change exactly once (ins/upd/del)
+PASS	t01_basic	B performed every change exactly once (ins/upd/del)
+PASS	t01_basic	WAL grew by 56 / 56 bytes in 6 idle seconds (no loop)
+PASS	t02_update_conflict	converged: seed rows
+PASS	t02_update_conflict	both nodes accept writes while partitioned
+PASS	t02_update_conflict	the nodes differ while apart
+PASS	t02_update_conflict	converged: same row updated on both nodes while apart
+PASS	t02_update_conflict	row 1: the later write (B) won on both
+PASS	t02_update_conflict	row 2: the later write (A) won on both
+PASS	t02_update_conflict	row 3: the later transaction won as a whole
+PASS	t02_update_conflict	row 4: row-level, so A's change to another column is lost
+PASS	t02_update_conflict	on A every surviving row is newer than the version it discarded
+PASS	t02_update_conflict	A logged the one update it discarded (row 2)
+PASS	t02_update_conflict	B logged the five updates it discarded (row 1, three for row 3, row 4)
+PASS	t02_update_conflict	the discarded row image is kept in the conflict log
+PASS	t02_update_conflict	pgduet conflicts shows them
+PASS	t03_insert_conflict	both nodes accept writes while partitioned
+PASS	t03_insert_conflict	converged: same primary key inserted on both nodes
+PASS	t03_insert_conflict	key 1: the later insert (B) won with all its columns
+PASS	t03_insert_conflict	key 4: the later insert (A) won with all its columns
+PASS	t03_insert_conflict	4 rows on both
+PASS	t03_insert_conflict	apply worker on A never failed
+PASS	t03_insert_conflict	apply worker on B never failed
+PASS	t03_insert_conflict	A logged both insert conflicts
+PASS	t03_insert_conflict	B logged both insert conflicts
+PASS	t03_insert_conflict	the overwritten local row is kept in the log
+PASS	t04_delete_vs_update	converged: seed rows
+PASS	t04_delete_vs_update	both nodes accept writes while partitioned
+PASS	t04_delete_vs_update	converged: delete on one node, update on the other
+PASS	t04_delete_vs_update	rows 1, 2 and 3 are gone on both
+PASS	t04_delete_vs_update	the untouched rows remain
+PASS	t04_delete_vs_update	B logged the update that the delete overrode (row 1)
+PASS	t04_delete_vs_update	the lost update can be read back from the log
+PASS	t04_delete_vs_update	both nodes hold all four tombstones
+PASS	t04b_toast	converged: seed rows with large values
+PASS	t04b_toast	the large values are stored out of line (TOAST)
+PASS	t04b_toast	both nodes accept writes while partitioned
+PASS	t04b_toast	converged: large column changed on one node, small column later on the other
+PASS	t04b_toast	(a) row 1 is B's whole row on both
+PASS	t04b_toast	(a) A's large value lost along with the rest of A's row
+PASS	t04b_toast	(a) the same for a jsonb column
+PASS	t04b_toast	(a) the same for an array column
+PASS	t04b_toast	(b) row 2 is A's whole row on both
+PASS	t04b_toast	converged: update of a small column without a conflict
+PASS	t04b_toast	(c) the plain updates arrived
+PASS	t04c_insert_race	converged: seed rows
+PASS	t04c_insert_race	converged: (a) setup
+PASS	t04c_insert_race	converged: (a) local insert racing a local delete of the same key
+PASS	t04c_insert_race	(a) both nodes agree on key 1
+PASS	t04c_insert_race	both nodes accept writes while partitioned
+PASS	t04c_insert_race	converged: (b) local insert racing the peer's delete of the same key
+PASS	t04c_insert_race	(b) both nodes agree on key 3
+PASS	t04c_insert_race	(c) one transaction inserting 150,000 rows succeeds
+PASS	t04c_insert_race	converged: (c) the insert reached node B
+PASS	t04c_insert_race	(c) one transaction deleting 75,000 rows on the other node succeeds
+PASS	t04c_insert_race	converged: (c) after the big transactions
+PASS	t04c_insert_race	(c) 75,000 rows left on both nodes
+PASS	t05_tombstone	converged: seed rows
+PASS	t05_tombstone	both nodes accept writes while partitioned
+PASS	t05_tombstone	converged: (a) delete against an earlier insert from the other node
+PASS	t05_tombstone	(a) the key stays deleted on both
+PASS	t05_tombstone	(a) A discarded the stale insert and logged it
+PASS	t05_tombstone	converged: (b) delete
+PASS	t05_tombstone	converged: (b) re-insert on the other node
+PASS	t05_tombstone	(b) the re-inserted row exists on both
+PASS	t05_tombstone	both nodes accept writes while partitioned
+PASS	t05_tombstone	converged: (c) re-insert on A against a later update of the old row on B
+PASS	t05_tombstone	(c) the new incarnation won on both
+PASS	t05_tombstone	(c) A discarded the update of the dead incarnation
+PASS	t05_tombstone	both nodes accept writes while partitioned
+PASS	t05_tombstone	converged: (d) delete against a later insert from the other node
+PASS	t05_tombstone	(d) the later-born row survives on both
+PASS	t05_tombstone	converged: (e) delete and re-insert repeatedly in one transaction
+PASS	t05_tombstone	(e) the last insert is what both hold
+PASS	t05_tombstone	both nodes accept writes while partitioned
+PASS	t05_tombstone	converged: (f) both nodes delete and re-insert the same key
+PASS	t05_tombstone	(f) the later incarnation won on both
+PASS	t05_tombstone	both nodes accept writes while partitioned
+PASS	t05_tombstone	converged: (g) timestamptz key, sessions in different time zones
+PASS	t05_tombstone	(g) the tombstone matched the key regardless of TimeZone
+PASS	t05_tombstone	(h) purge keeps tombstones younger than the retention
+PASS	t05_tombstone	(h) purge removes tombstones past the retention on both nodes
+PASS	t06_sequence	serial sequence steps by 2 on both
+PASS	t06_sequence	identity sequence steps by 2 on both
+PASS	t06_sequence	2000 concurrent inserts on each node ran without error
+PASS	t06_sequence	converged: concurrent inserts through sequences
+PASS	t06_sequence	serial table: 4000 rows, none lost to a duplicate id
+PASS	t06_sequence	identity table: 4000 rows, none lost to a duplicate id
+PASS	t06_sequence	serial: A's ids are all odd, B's all even
+PASS	t06_sequence	identity: A's ids are all odd, B's all even
+PASS	t06_sequence	no insert conflicts
+PASS	t06_sequence	add-table accepts a table with identical existing rows
+PASS	t06_sequence	after 37 existing rows A continues at 39 (odd) and B at 38 (even)
+PASS	t06_sequence	converged: inserts into the table added later
+PASS	t06_sequence	39 rows on both
+PASS	t06_sequence	re-aligning is harmless (next odd id is 41)
+PASS	t06_sequence	converged: after re-align
+PASS	t07_clock_skew	converged: seed rows
+PASS	t07_clock_skew	converged: (a) A's update
+PASS	t07_clock_skew	converged: (a) B's update with a clock one hour behind
+PASS	t07_clock_skew	(a) a causally later write wins although its clock is behind
+PASS	t07_clock_skew	(a) its stamp is just past A's, not one hour old
+PASS	t07_clock_skew	converged: (b) A's delete
+PASS	t07_clock_skew	converged: (b) re-insert on the node whose clock is behind
+PASS	t07_clock_skew	(b) the re-insert survives the tombstone on both
+PASS	t07_clock_skew	converged: (c) A's update
+PASS	t07_clock_skew	converged: (c) delete on the node whose clock is behind
+PASS	t07_clock_skew	(c) the delete took effect on both
+PASS	t07_clock_skew	converged: (c) re-insert on A
+PASS	t07_clock_skew	(c) and A can insert the key again
+PASS	t07_clock_skew	both nodes accept writes while partitioned
+PASS	t07_clock_skew	converged: (d) concurrent updates with a skewed clock
+PASS	t07_clock_skew	(d) the skewed node loses a concurrent conflict: consistent, but not 'last' in real time
+PASS	t07_clock_skew	both nodes accept writes while partitioned
+PASS	t07_clock_skew	(e) round 1: random load with one clock an hour behind ran without error
+PASS	t07_clock_skew	converged: (e) round 1: random load with one clock an hour behind
+PASS	t07_clock_skew	both nodes accept writes while partitioned
+PASS	t07_clock_skew	(e) round 2: random load with one clock an hour behind ran without error
+PASS	t07_clock_skew	converged: (e) round 2: random load with one clock an hour behind
+PASS	t07_clock_skew	both nodes accept writes while partitioned
+PASS	t07_clock_skew	(e) round 3: random load with one clock an hour behind ran without error
+PASS	t07_clock_skew	converged: (e) round 3: random load with one clock an hour behind
+PASS	t07_clock_skew	both nodes accept writes while partitioned
+PASS	t07_clock_skew	(e) round 4: random load with one clock an hour behind ran without error
+PASS	t07_clock_skew	converged: (e) round 4: random load with one clock an hour behind
+PASS	t07_clock_skew	both nodes accept writes while partitioned
+PASS	t07_clock_skew	(e) round 5: random load with one clock an hour behind ran without error
+PASS	t07_clock_skew	converged: (e) round 5: random load with one clock an hour behind
+PASS	t08_random	both nodes accept writes while partitioned
+PASS	t08_random	converged: run 1 (seed 1001): 200698 tx on A, 200820 tx on B, failed 0/0
+PASS	t08_random	run 1: both apply workers are alive
+PASS	t08_random	both nodes accept writes while partitioned
+PASS	t08_random	converged: run 2 (seed 1002): 190412 tx on A, 190206 tx on B, failed 0/0
+PASS	t08_random	run 2: both apply workers are alive
+PASS	t08_random	both nodes accept writes while partitioned
+PASS	t08_random	converged: run 3 (seed 1003): 209134 tx on A, 209817 tx on B, failed 0/0
+PASS	t08_random	run 3: both apply workers are alive
+PASS	t08_random	both nodes accept writes while partitioned
+PASS	t08_random	converged: run 4 (seed 1004): 200609 tx on A, 199920 tx on B, failed 0/0
+PASS	t08_random	run 4: both apply workers are alive
+PASS	t08_random	both nodes accept writes while partitioned
+PASS	t08_random	converged: run 5 (seed 1005): 205783 tx on A, 206670 tx on B, failed 0/0
+PASS	t08_random	run 5: both apply workers are alive
+PASS	t09_baseline	baseline replicates ordinary writes
+PASS	t09_baseline	baseline, same row updated on both: the nodes stay different for good (A has 'B', B has 'A')
+PASS	t09_baseline	baseline: each node ends up with the OTHER node's value (they swap)
+PASS	t09_baseline	baseline: still swapped 10 seconds later; nothing repairs it
+PASS	t09_baseline	baseline, same key inserted on both: both apply workers fail over and over (A 9, B 9 errors in 8 s)
+PASS	t09_baseline	baseline: the server log shows the duplicate key error
+PASS	t09_baseline	baseline: replication is stuck, the later innocent row never arrives on B
+PASS	t09_baseline	baseline: key 100 differs between the nodes
+PASS	t10_holes	converged: seed rows
+PASS	t10_holes	an UPDATE that changes the primary key is refused
+PASS	t10_holes	an UPDATE that sets the key to the same value is allowed
+PASS	t10_holes	TRUNCATE is refused
+PASS	t10_holes	the publication does not publish TRUNCATE
+PASS	t10_holes	INSERT: supplied pgduet_* values are overwritten
+PASS	t10_holes	UPDATE: supplied pgduet_* values are overwritten
+PASS	t10_holes	a role with table privileges only can insert, update and delete
+PASS	t10_holes	that role cannot forge a tombstone
+PASS	t10_holes	that role cannot call pgduet functions
+PASS	t10_holes	converged: writes by an unprivileged role
+PASS	t10_holes	its delete replicated (the tombstone was written on its behalf)
+PASS	t10_holes	add-table refuses a table without a primary key
+PASS	t10_holes	and says why
+PASS	t10_holes	add-table refuses a partitioned table
+PASS	t10_holes	add-table refuses a key type it cannot handle (array)
+PASS	t10_holes	registering a table with a second UNIQUE constraint warns
+PASS	t10_holes	both nodes accept writes while partitioned
+PASS	t10_holes	status shows that replication is stuck on the unique collision
+PASS	t10_holes	verify reports the difference (exit status 2)
+PASS	t10_holes	converged: after the documented manual resolution of the unique collision
+PASS	t10_holes	the surviving row is on both nodes
+PASS	t10_holes	converged: parent and child rows
+PASS	t10_holes	both nodes accept writes while partitioned
+PASS	t10_holes	converged: parent deleted on A while B adds a child
+PASS	t10_holes	the cascaded delete of the old child replicated
+PASS	t10_holes	the new child exists on both nodes, without a parent
+PASS	t10_holes	verify --fk reports the orphan (exit status 2)
+PASS	t10_holes	verify --fk names the constraint and the count
+PASS	t10_holes	converged: after removing the orphan
+PASS	t11_cli	status --json is valid JSON
+PASS	t11_cli	status --json carries the subscription state
+PASS	t11_cli	status --json carries the slot state
+PASS	t11_cli	conflicts --json is valid JSON
+PASS	t11_cli	both nodes accept writes while partitioned
+PASS	t11_cli	status warns when a subscription is disabled
+PASS	t11_cli	wait returns once both directions caught up
+PASS	t11_cli	add-table rejects the name [t1;DROP TABLE t1]
+PASS	t11_cli	add-table rejects the name [t1"x]
+PASS	t11_cli	add-table rejects the name [t1'--]
+PASS	t11_cli	add-table rejects the name [a.b.c]
+PASS	t11_cli	add-table rejects the name [../x]
+PASS	t11_cli	add-table rejects the name []
+PASS	t11_cli	conflicts --since with an injection attempt fails as a bad interval
+PASS	t11_cli	and the table it tried to drop is still there
+PASS	t11_cli	conflicts --since '1 hour' works
+PASS	t11_cli	ddl that fails on node B exits with status 3
+PASS	t11_cli	and says which node has it
+PASS	t11_cli	the half-applied table was not registered
+PASS	t11_cli	ddl that fails on node A exits with status 1 and leaves B alone
+PASS	t11_cli	both nodes accept writes while partitioned
+PASS	t11_cli	converged: insert conflict on a table that got a new column
+PASS	t11_cli	the winner's value of the new column is on both nodes
+PASS	t11_cli	upgrade reinstalls the SQL objects
+PASS	t11_cli	converged: after upgrade
+PASS	t11_cli	teardown succeeds
+PASS	t11_cli	no subscription left
+PASS	t11_cli	no replication slot left
+PASS	t11_cli	no publication left
+PASS	t11_cli	no trigger left on the user's tables
+PASS	t11_cli	plain teardown keeps the pgduet_* columns (20 tables)
+PASS	t11_cli	after teardown the table behaves like any other (TRUNCATE works)
+PASS	t11_cli	teardown --purge succeeds
+PASS	t11_cli	teardown --purge drops the columns
+PASS	t11_cli	teardown --purge drops the schema
+PASS	t12_unprivileged	pgduet-u-a: postgres runs as UID 999, not root
+PASS	t12_unprivileged	pgduet-u-a: no effective capabilities
+PASS	t12_unprivileged	pgduet-u-a: no-new-privileges is set
+PASS	t12_unprivileged	pgduet-u-b: postgres runs as UID 999, not root
+PASS	t12_unprivileged	pgduet-u-b: no effective capabilities
+PASS	t12_unprivileged	pgduet-u-b: no-new-privileges is set
+PASS	t12_unprivileged	init as a role without privileges is refused
+PASS	t12_unprivileged	the refusal gives the GRANT for CREATE on the database
+PASS	t12_unprivileged	the refusal gives the GRANT for pg_create_subscription
+PASS	t12_unprivileged	the refusal gives the ALTER ROLE for REPLICATION
+PASS	t12_unprivileged	the refusal explains password_required
+PASS	t12_unprivileged	a refused init changed nothing
+PASS	t12_unprivileged	pgduet-u-a: sql/grants.sql runs
+PASS	t12_unprivileged	pgduet-u-a: sql/grants.sql runs again (idempotent)
+PASS	t12_unprivileged	pgduet-u-b: sql/grants.sql runs
+PASS	t12_unprivileged	pgduet-u-b: sql/grants.sql runs again (idempotent)
+PASS	t12_unprivileged	duet: not a superuser, REPLICATION, privileges of pg_create_subscription
+PASS	t12_unprivileged	init as non-superuser without a peer password is refused
+PASS	t12_unprivileged	and names password_required
+PASS	t12_unprivileged	the granted role passes the privilege checks
+PASS	t12_unprivileged	init refuses a table the role does not own
+PASS	t12_unprivileged	and gives the ALTER TABLE ... OWNER TO
+PASS	t12_unprivileged	still nothing changed
+PASS	t12_unprivileged	init --copy-schema as non-superuser duet succeeds
+PASS	t12_unprivileged	the precheck says it runs without a superuser
+PASS	t12_unprivileged	the subscription belongs to duet, not to a superuser
+PASS	t12_unprivileged	password_required stays on and run_as_owner stays off
+PASS	t12_unprivileged	schema pgduet belongs to duet
+PASS	t12_unprivileged	every SECURITY DEFINER function belongs to duet and pins search_path
+PASS	t12_unprivileged	the 200 rows were copied to B
+PASS	t12_unprivileged	the 50 notes were copied to B
+PASS	t12_unprivileged	pgduet ddl runs GRANTs on both nodes as duet
+PASS	t12_unprivileged	app_rw gets odd ids on A and even ids on B (201, 202)
+PASS	t12_unprivileged	converged: writes by the application role on both nodes
+PASS	t12_unprivileged	app_rw cannot forge a version
+PASS	t12_unprivileged	app_rw has no access to the pgduet schema
+PASS	t12_unprivileged	duet stops its own subscriptions (partition)
+PASS	t12_unprivileged	converged: conflicts resolved with a non-superuser subscription owner
+PASS	t12_unprivileged	update conflict: the later update wins on both nodes
+PASS	t12_unprivileged	insert conflict: the later insert wins on both nodes
+PASS	t12_unprivileged	delete against update: the delete wins on both nodes
+PASS	t12_unprivileged	B logged A's stale update
+PASS	t12_unprivileged	both nodes logged the insert conflict
+PASS	t12_unprivileged	A logged that the delete beat its update
+PASS	t12_unprivileged	status as duet
+PASS	t12_unprivileged	status sees subscription, apply worker and slot
+PASS	t12_unprivileged	without pg_read_all_stats, status cannot see the WAL sender state (documented)
+PASS	t12_unprivileged	with pg_read_all_stats, status sees the WAL sender state
+PASS	t12_unprivileged	conflicts as duet
+PASS	t12_unprivileged	ddl ALTER TABLE as duet
+PASS	t12_unprivileged	converged: after ddl as duet
+PASS	t12_unprivileged	pgduet verify runs in a docker run --rm container as UID 999
+PASS	t12_unprivileged	and compares the tables
+PASS	t12_unprivileged	teardown --purge as duet
+PASS	t12_unprivileged	no subscription left
+PASS	t12_unprivileged	no replication slot left
+PASS	t12_unprivileged	no publication left
+PASS	t12_unprivileged	schema pgduet dropped
+PASS	t12_unprivileged	pgduet_* columns dropped
+PASS	t13_rebuild	converged: before node B is lost
+PASS	t13_rebuild	B's database is empty again
+PASS	t13_rebuild	A still holds the slot the lost B used
+PASS	t13_rebuild	teardown succeeds with one node empty
+PASS	t13_rebuild	teardown reports the orphaned slot it dropped
+PASS	t13_rebuild	no slot is left on A
+PASS	t13_rebuild	no slot is left on either node
+PASS	t13_rebuild	init sets B up again from A
+PASS	t13_rebuild	B has every row, including the one written while it was gone
+PASS	t13_rebuild	B's last change before it was lost had reached A and survives
+PASS	t13_rebuild	converged: after the rebuild, writes on both nodes

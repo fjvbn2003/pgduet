@@ -1,0 +1,59 @@
+# One pgduet node per host. Run this same file on BOTH hosts, each with its own
+# .env (see node.env.example); the two nodes reach each other through the port
+# each host publishes. Same hardening as compose.yaml: UID 999, no
+# capabilities, no-new-privileges, named volume, unprivileged port.
+#
+#   host A:  docker compose -f compose.node.yaml --env-file node-a.env up -d --wait
+#   host B:  docker compose -f compose.node.yaml --env-file node-b.env up -d --wait
+#   either:  docker compose -f compose.node.yaml --env-file node-a.env run --rm pgduet init --tables ...
+name: pgduet-node-${PGDUET_NODE:?set PGDUET_NODE to a or b}
+
+services:
+  db:
+    image: postgres:16
+    user: postgres
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 1g
+    environment:
+      POSTGRES_DB: app
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      PGDUET_PASSWORD: ${PGDUET_PASSWORD:?set PGDUET_PASSWORD (the same on both hosts)}
+    command: [postgres, -c, wal_level=logical, -c, max_slot_wal_keep_size=1GB]
+    # Publish on the address the OTHER host uses (a private or VPN address,
+    # not 0.0.0.0 on a machine that faces the internet).
+    ports: ["${PGDUET_LISTEN:?set PGDUET_LISTEN}:${PGDUET_PORT:-55432}:5432"]
+    volumes:
+      - data:/var/lib/postgresql/data
+      - ./initdb:/docker-entrypoint-initdb.d:ro
+      - ../../sql/grants.sql:/pgduet/grants.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "app"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
+  pgduet:
+    image: postgres:16
+    profiles: [cli]
+    user: postgres
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    entrypoint: ["/pgduet/bin/pgduet"]
+    command: ["--help"]
+    volumes:
+      - ../../bin:/pgduet/bin:ro
+      - ../../sql:/pgduet/sql:ro
+    environment:
+      PGPASSWORD: ${PGDUET_PASSWORD}
+      # Both nodes are addressed the way the hosts see each other, so the CLI
+      # strings and the peer strings are the same. Add sslmode=verify-full (and
+      # mount the CA) when the link is not a private network or a VPN.
+      PGDUET_A_DSN: host=${PGDUET_A_HOST:?} port=${PGDUET_A_PORT:-55432} dbname=app user=pgduet
+      PGDUET_B_DSN: host=${PGDUET_B_HOST:?} port=${PGDUET_B_PORT:-55432} dbname=app user=pgduet
+      PGDUET_A_PEER_DSN: host=${PGDUET_A_HOST} port=${PGDUET_A_PORT:-55432} dbname=app user=pgduet password=${PGDUET_PASSWORD}
+      PGDUET_B_PEER_DSN: host=${PGDUET_B_HOST} port=${PGDUET_B_PORT:-55432} dbname=app user=pgduet password=${PGDUET_PASSWORD}
+
+volumes:
+  data:

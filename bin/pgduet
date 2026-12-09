@@ -1,0 +1,946 @@
+#!/usr/bin/env bash
+# pgduet - two-node active-active PostgreSQL on built-in logical replication.
+#
+# Works with bash 3.2 (macOS) and later. Needs only psql (and pg_dump for
+# "init --copy-schema"). Every value that reaches SQL goes through psql
+# variables (:'name'), never through string concatenation.
+set -euo pipefail
+
+PGDUET_VERSION="0.1.0"
+SELF_DIR="$(cd "$(dirname "$0")" && pwd)"
+SQL_FILE="${PGDUET_SQL_FILE:-$SELF_DIR/../sql/pgduet.sql}"
+
+die()  { printf 'pgduet: error: %s\n' "$*" >&2; exit 1; }
+warn() { printf 'pgduet: warning: %s\n' "$*" >&2; }
+info() { printf 'pgduet: %s\n' "$*" >&2; }
+
+usage() {
+    cat <<'EOF'
+pgduet - two-node active-active PostgreSQL on built-in logical replication
+
+Usage: pgduet [--config FILE] <command> [options]
+
+Commands
+  init        check both nodes, install, register tables, start replication
+                --tables a,b,...   tables to manage (schema-qualified or in public)
+                --all              every user table (all must have a primary key)
+                --copy-schema      copy the schema from the node that has it (pg_dump -s)
+                --assume-synced    both nodes already hold identical data; copy nothing
+                --sync-timeout S   seconds to wait for the initial copy (default 3600)
+  status      replication state, lag, retained WAL, conflicts, tombstones
+                --json             machine-readable
+                --no-probe         do not send a heartbeat first
+  conflicts   show the conflict log
+                --node a|b  --limit N (default 50)  --since INTERVAL  --table T  --json
+  verify      compare row counts and content hashes of every managed table
+                --wait S           first wait up to S seconds for replication to catch up
+                --diff             list differing keys of mismatching tables (max 20 each)
+                --fk               also count foreign-key orphans on both nodes
+  wait        wait until each node has applied everything the other has written
+                --timeout S        (default 60)
+  ddl         run the same SQL on node A, then on node B
+                "SQL" | -f FILE    statements to run (each node in one transaction)
+                --no-register      do not start managing tables the SQL created
+  add-table   start managing an existing table (must exist, empty or identical, on both)
+                TABLE
+  purge       delete tombstones (and conflict log rows) past their retention
+                --tombstones INTERVAL (default '7 days')  --conflicts INTERVAL (default '30 days')
+                --force            purge even if replication is not caught up
+  upgrade     reinstall the SQL objects and regenerate the per-table triggers
+  teardown    stop replication and remove triggers
+                --purge            also drop the pgduet_* columns and the pgduet schema
+                --yes              do not ask
+  version
+
+Configuration (environment, or KEY=VALUE lines in --config FILE / ./pgduet.conf)
+  PGDUET_A_DSN, PGDUET_B_DSN            how this tool connects to node A / node B
+  PGDUET_A_PEER_DSN, PGDUET_B_PEER_DSN  how the OTHER node connects to A / B
+                                        (default: same as the DSN above)
+  PGDUET_PSQL, PGDUET_PG_DUMP           client commands (default: psql, pg_dump)
+Passwords: use PGPASSFILE / ~/.pgpass. Do not put them on the command line.
+
+Exit status: 0 ok, 1 error, 2 verify found a difference, 3 ddl applied on one node only.
+EOF
+}
+
+# ---------------------------------------------------------------- config ----
+CONFIG_KEYS="PGDUET_A_DSN PGDUET_B_DSN PGDUET_A_PEER_DSN PGDUET_B_PEER_DSN PGDUET_PSQL PGDUET_PG_DUMP"
+
+load_config() {
+    # Parsed, never sourced: a config file must not be able to run code.
+    local file="$1" line key val
+    [ -r "$file" ] || die "cannot read config file $file"
+    while IFS= read -r line || [ -n "$line" ]; do
+        case "$line" in ''|'#'*) continue ;; esac
+        key="${line%%=*}"; val="${line#*=}"
+        [ "$key" != "$line" ] || die "config: not KEY=VALUE: $line"
+        case " $CONFIG_KEYS " in *" $key "*) ;; *) die "config: unknown key $key" ;; esac
+        case "$val" in
+            \"*\") val="${val#\"}"; val="${val%\"}" ;;
+            \'*\') val="${val#\'}"; val="${val%\'}" ;;
+        esac
+        # the environment wins over the file
+        if [ -z "${!key:-}" ]; then
+            export "$key=$val"
+        fi
+    done < "$file"
+}
+
+require_config() {
+    [ -n "${PGDUET_A_DSN:-}" ] || die "PGDUET_A_DSN is not set"
+    [ -n "${PGDUET_B_DSN:-}" ] || die "PGDUET_B_DSN is not set"
+    PGDUET_A_PEER_DSN="${PGDUET_A_PEER_DSN:-$PGDUET_A_DSN}"
+    PGDUET_B_PEER_DSN="${PGDUET_B_PEER_DSN:-$PGDUET_B_DSN}"
+    PGDUET_PSQL="${PGDUET_PSQL:-psql}"
+    PGDUET_PG_DUMP="${PGDUET_PG_DUMP:-pg_dump}"
+}
+
+dsn_of()  { case "$1" in a) printf '%s' "$PGDUET_A_DSN" ;; b) printf '%s' "$PGDUET_B_DSN" ;; *) die "bad node $1" ;; esac; }
+peer_dsn_of() { case "$1" in a) printf '%s' "$PGDUET_A_PEER_DSN" ;; b) printf '%s' "$PGDUET_B_PEER_DSN" ;; *) die "bad node $1" ;; esac; }
+other()   { case "$1" in a) printf b ;; b) printf a ;; esac; }
+node_num() { case "$1" in a) printf 1 ;; b) printf 2 ;; esac; }
+
+# q NODE [psql args...]   SQL on stdin; unaligned tuples-only output.
+# PGDUET_PSQL may be several words (e.g. "docker exec -i db psql"), hence unquoted.
+q() {
+    local node="$1"; shift
+    # shellcheck disable=SC2086
+    # psql exits 3 on an SQL error; the tool reserves 2 and 3 for verify and
+    # ddl, so every other failure is reported as 1
+    $PGDUET_PSQL "$(dsn_of "$node")" -X -q -A -t -v ON_ERROR_STOP=1 -v VERBOSITY=terse "$@" || return 1
+}
+
+# ------------------------------------------------------------ validation ----
+valid_table() {
+    # unquoted identifiers only: letters, digits, underscore, dollar
+    printf '%s' "$1" | grep -Eq '^[A-Za-z_][A-Za-z0-9_$]{0,62}(\.[A-Za-z_][A-Za-z0-9_$]{0,62})?$'
+}
+valid_uint() { printf '%s' "$1" | grep -Eq '^[0-9]{1,9}$'; }
+
+qualify() { case "$1" in *.*) printf '%s' "$1" ;; *) printf 'public.%s' "$1" ;; esac; }
+
+# -------------------------------------------------------------- building ----
+# user name in a connection string (key=value or URI form); empty if absent
+dsn_user() {
+    local d="$1" u
+    case "$d" in
+        postgres://*|postgresql://*)
+            u="${d#*://}"; u="${u%%/*}"
+            case "$u" in *@*) u="${u%%@*}"; u="${u%%:*}" ;; *) u="" ;; esac ;;
+        *)
+            u="$(printf '%s' "$d" | grep -Eo "(^|[[:space:]])user[[:space:]]*=[[:space:]]*('[^']*'|[^[:space:]']+)" | head -1 \
+                 | sed -E "s/^[[:space:]]*user[[:space:]]*=[[:space:]]*//; s/^'(.*)'\$/\\1/")" || true ;;
+    esac
+    printf '%s' "$u"
+}
+# t if a connection string carries a non-empty password, else f
+dsn_has_password() {
+    case "$1" in
+        postgres://*:*@*|postgresql://*:*@*) printf t; return ;;
+    esac
+    if printf '%s' "$1" | grep -Eq "(^|[[:space:]])password[[:space:]]*=[[:space:]]*('[^']+'|[^[:space:]']+)"; then
+        printf t
+    else
+        printf f
+    fi
+}
+
+# Checks for one node. Psql variables:
+#   peer_user  the role the OTHER node logs in as to replicate from this node
+#              (user in this node's PGDUET_*_PEER_DSN; empty = current_user)
+#   sub_pw     t if the connection string of this node's subscription (the
+#              other node's PGDUET_*_PEER_DSN) carries a password
+# A non-superuser gets one line per missing privilege with the exact statement
+# a superuser has to run (see sql/grants.sql and docs/unprivileged.md).
+precheck_sql() {
+    cat <<'EOF'
+WITH me AS (SELECT r.rolsuper, r.rolreplication,
+                   has_database_privilege(current_database(), 'CREATE') AS can_create,
+                   pg_has_role(current_user, 'pg_create_subscription', 'USAGE') AS can_sub
+            FROM pg_roles r WHERE r.rolname = current_user),
+     pr AS (SELECT p.name, r.rolname IS NOT NULL AS found,
+                   coalesce(r.rolsuper OR r.rolreplication, false) AS repl,
+                   coalesce(r.rolcanlogin, false) AS login
+            FROM (SELECT coalesce(nullif(:'peer_user', ''), current_user::text) AS name) p
+            LEFT JOIN pg_roles r ON r.rolname = p.name),
+     ns AS (SELECT pg_get_userbyid(n.nspowner) AS owner, pg_has_role(current_user, n.nspowner, 'USAGE') AS mine
+            FROM pg_namespace n WHERE n.nspname = 'pgduet'),
+     s AS (SELECT current_setting('server_version_num')::int AS ver,
+                  current_setting('wal_level') AS wal_level,
+                  current_setting('max_replication_slots')::int AS max_slots,
+                  (SELECT count(*) FROM pg_replication_slots)::int AS used_slots,
+                  current_setting('max_wal_senders')::int AS max_senders,
+                  (SELECT count(*) FROM pg_stat_replication)::int AS used_senders,
+                  current_setting('max_logical_replication_workers')::int AS max_lrw,
+                  (SELECT count(*) FROM pg_stat_subscription WHERE pid IS NOT NULL)::int AS used_lrw,
+                  current_setting('max_worker_processes')::int AS max_workers,
+                  current_setting('max_sync_workers_per_subscription')::int AS sync_workers)
+SELECT lvl || '|' || msg FROM (
+  SELECT CASE WHEN ver >= 160000 THEN 'OK' ELSE 'ERROR' END AS lvl,
+         'server version ' || current_setting('server_version') || ' (16 or later is required for origin = none)' AS msg FROM s
+  UNION ALL SELECT CASE WHEN wal_level = 'logical' THEN 'OK' ELSE 'ERROR' END,
+         'wal_level = ' || wal_level || ' (must be logical; changing it needs a restart)' FROM s
+  UNION ALL SELECT 'OK', 'role ' || current_user || CASE WHEN rolsuper THEN ' is a superuser'
+              ELSE ' is not a superuser; checking what a non-superuser needs (docs/unprivileged.md)' END FROM me
+  UNION ALL SELECT CASE WHEN can_create THEN 'OK' ELSE 'ERROR' END,
+         CASE WHEN can_create THEN 'role ' || current_user || ' may create schemas, publications and subscriptions in database ' || current_database()
+              ELSE format('role %s lacks CREATE on database %s. As a superuser run: GRANT CREATE ON DATABASE %I TO %I;',
+                          current_user, current_database(), current_database(), current_user) END
+    FROM me WHERE NOT rolsuper
+  UNION ALL SELECT CASE WHEN can_sub THEN 'OK' ELSE 'ERROR' END,
+         CASE WHEN can_sub THEN 'role ' || current_user || ' has the privileges of pg_create_subscription'
+              ELSE format('role %s may not create subscriptions. As a superuser run: GRANT pg_create_subscription TO %I;',
+                          current_user, current_user) END
+    FROM me WHERE NOT rolsuper
+  UNION ALL SELECT CASE WHEN found AND repl AND login THEN 'OK' ELSE 'ERROR' END,
+         CASE WHEN found AND repl AND login THEN format('role %s, which the peer logs in as to replicate from here, has LOGIN and REPLICATION', name)
+              WHEN NOT found THEN format('role %s, which the peer logs in as to replicate from here (user in this node''s PGDUET_*_PEER_DSN), does not exist', name)
+              ELSE format('role %s, which the peer logs in as to replicate from here, needs LOGIN and REPLICATION. As a superuser run: ALTER ROLE %I LOGIN REPLICATION;',
+                          name, name) END
+    FROM pr
+  UNION ALL SELECT CASE WHEN :'sub_pw' = 't' THEN 'OK' ELSE 'ERROR' END,
+         CASE WHEN :'sub_pw' = 't' THEN 'the connection string of this node''s subscription carries a password (required for a non-superuser owner)'
+              ELSE 'the subscription on this node would be owned by non-superuser ' || current_user
+                   || ', so PostgreSQL requires a password inside its connection string (password_required): put password=... in the OTHER node''s PGDUET_*_PEER_DSN (in a config file only you can read), or run init as a superuser' END
+    FROM me WHERE NOT rolsuper
+  UNION ALL SELECT CASE WHEN mine THEN 'OK' ELSE 'ERROR' END,
+         CASE WHEN mine THEN 'schema pgduet already exists and belongs to ' || owner
+              ELSE format('schema pgduet exists and belongs to role %s, whose privileges %s does not have. Run pgduet as %s, or as a superuser run: GRANT %I TO %I;',
+                          owner, current_user, owner, owner, current_user) END
+    FROM ns, me WHERE NOT rolsuper
+  UNION ALL SELECT CASE WHEN max_slots - used_slots >= 1 + sync_workers THEN 'OK' WHEN max_slots - used_slots >= 1 THEN 'WARN' ELSE 'ERROR' END,
+         'replication slots: ' || used_slots || ' of ' || max_slots || ' in use (1 needed, plus up to ' || sync_workers || ' during the initial copy)' FROM s
+  UNION ALL SELECT CASE WHEN max_senders - used_senders >= 1 + sync_workers THEN 'OK' WHEN max_senders - used_senders >= 1 THEN 'WARN' ELSE 'ERROR' END,
+         'WAL senders: ' || used_senders || ' of ' || max_senders || ' in use' FROM s
+  UNION ALL SELECT CASE WHEN max_lrw - used_lrw >= 1 + sync_workers THEN 'OK' WHEN max_lrw - used_lrw >= 1 THEN 'WARN' ELSE 'ERROR' END,
+         'logical replication workers: ' || used_lrw || ' of ' || max_lrw || ' in use (max_worker_processes = ' || max_workers || ')' FROM s
+  UNION ALL SELECT CASE WHEN current_setting('default_transaction_isolation') = 'read committed' THEN 'OK' ELSE 'WARN' END,
+         'default_transaction_isolation = ' || current_setting('default_transaction_isolation')
+  UNION ALL SELECT CASE WHEN current_setting('max_slot_wal_keep_size') = '-1' THEN 'WARN' ELSE 'OK' END,
+         'max_slot_wal_keep_size = ' || current_setting('max_slot_wal_keep_size') || ' (set a limit: while the peer is away its slot holds WAL)'
+  UNION ALL SELECT CASE WHEN EXISTS (SELECT 1 FROM pg_subscription WHERE subname = 'pgduet_sub'
+                                     AND subdbid = (SELECT oid FROM pg_database WHERE datname = current_database()))
+                          OR EXISTS (SELECT 1 FROM pg_replication_slots WHERE slot_name = 'pgduet_sub')
+                        THEN 'ERROR' ELSE 'OK' END,
+         'no existing pgduet_sub subscription or slot (run teardown first if there is one)'
+) x;
+EOF
+}
+
+# user tables as seen before pgduet is installed: count | nopk | list
+user_tables_sql() {
+    local what
+    case "$1" in
+        count) what="count(*)" ;;
+        nopk)  what="string_agg(qname, ', ') FILTER (WHERE NOT has_pk)" ;;
+        list)  what="string_agg(qname, ' ')" ;;
+    esac
+    cat <<EOF
+SELECT $what FROM (
+  SELECT format('%I.%I', n.nspname, c.relname) AS qname,
+         EXISTS (SELECT 1 FROM pg_index i WHERE i.indrelid = c.oid AND i.indisprimary) AS has_pk
+  FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+  WHERE c.relkind IN ('r', 'p') AND c.relpersistence = 'p' AND NOT c.relispartition
+    AND n.nspname NOT IN ('pg_catalog', 'information_schema', 'pgduet') AND n.nspname NOT LIKE 'pg\\_%'
+  ORDER BY 1) x;
+EOF
+}
+
+do_precheck() {
+    local node="$1" out line bad=0
+    out="$(precheck_sql | q "$node" -v peer_user="$(dsn_user "$(peer_dsn_of "$node")")" \
+                                    -v sub_pw="$(dsn_has_password "$(peer_dsn_of "$(other "$node")")")")" \
+        || die "node $node: precheck query failed"
+    while IFS= read -r line; do
+        [ -n "$line" ] || continue
+        case "$line" in
+            ERROR\|*) printf '  node %s  FAIL  %s\n' "$node" "${line#*|}" >&2; bad=1 ;;
+            WARN\|*)  printf '  node %s  warn  %s\n' "$node" "${line#*|}" >&2 ;;
+            *)        printf '  node %s  ok    %s\n' "$node" "${line#*|}" >&2 ;;
+        esac
+    done <<EOF
+$out
+EOF
+    return $bad
+}
+
+install_sql() {
+    local node="$1"
+    [ -r "$SQL_FILE" ] || die "cannot read $SQL_FILE"
+    q "$node" -1 < "$SQL_FILE" >/dev/null
+    q "$node" -v n="$(node_num "$node")" <<'EOF' >/dev/null
+SELECT pgduet.set_node(:'n'::int);
+EOF
+}
+
+# signature of a table's shape, used to compare the two nodes
+table_sig() {
+    local node="$1" tbl="$2"
+    q "$node" -v t="$tbl" <<'EOF'
+SELECT coalesce((
+  SELECT md5(string_agg(a.attname || ':' || format_type(a.atttypid, a.atttypmod) || ':' || a.attnotnull, ',' ORDER BY a.attname)
+             || '|' || coalesce((SELECT string_agg(attname, ',' ORDER BY ord) FROM pgduet._pk_columns(to_regclass(:'t'))), ''))
+  FROM pg_attribute a
+  WHERE a.attrelid = to_regclass(:'t') AND a.attnum > 0 AND NOT a.attisdropped
+    AND a.attname NOT IN ('pgduet_ts', 'pgduet_node', 'pgduet_born')), 'missing');
+EOF
+}
+
+# Adding columns and triggers, ENABLE REPLICA and ALTER PUBLICATION ADD TABLE
+# all need ownership of the table, so a non-superuser must own it (or have the
+# privileges of its owner). Prints one line per table that fails, with the fix.
+check_table_owners() {
+    local t n o bad=0
+    for t in "$@"; do
+        for n in a b; do
+            o="$(q "$n" -v t="$t" <<'EOF'
+SELECT format('ALTER TABLE %s OWNER TO %I;  (or: GRANT %I TO %I;)', c.oid::regclass, current_user, pg_get_userbyid(c.relowner), current_user)
+FROM pg_class c, pg_roles r
+WHERE c.oid = to_regclass(:'t') AND r.rolname = current_user
+  AND NOT r.rolsuper AND NOT pg_has_role(current_user, c.relowner, 'USAGE');
+EOF
+)" || return 1
+            if [ -n "$o" ]; then
+                printf '  node %s  FAIL  table %s is not owned by the role pgduet runs as. As a superuser run: %s\n' "$n" "$t" "$o" >&2
+                bad=1
+            fi
+        done
+    done
+    return $bad
+}
+
+table_has_rows() {
+    local node="$1" tbl="$2"
+    q "$node" -v t="$tbl" <<'EOF'
+SELECT format('SELECT EXISTS (SELECT 1 FROM %s)', to_regclass(:'t')) \gexec
+EOF
+}
+
+add_table_node() {
+    local node="$1" tbl="$2"
+    q "$node" -v t="$tbl" <<'EOF' >/dev/null
+SELECT pgduet.add_table(:'t'::regclass);
+EOF
+}
+
+# make both nodes hand out disjoint numbers from every sequence the table owns
+align_sequences() {
+    local tbl="$1" seqs seq fa fb floor
+    seqs="$(q a -v t="$tbl" <<'EOF'
+SELECT format('%I.%I', n.nspname, c.relname)
+FROM pgduet.owned_sequences(:'t'::regclass) s JOIN pg_class c ON c.oid = s.seq JOIN pg_namespace n ON n.oid = c.relnamespace;
+EOF
+)"
+    for seq in $seqs; do
+        fa="$(q a -v s="$seq" <<'EOF'
+SELECT pgduet.sequence_floor(:'s'::regclass);
+EOF
+)"
+        fb="$(q b -v s="$seq" <<'EOF'
+SELECT pgduet.sequence_floor(:'s'::regclass);
+EOF
+)"
+        floor="$fa"; [ "$fb" -gt "$floor" ] && floor="$fb"
+        for node in a b; do
+            q "$node" -v s="$seq" -v f="$floor" <<'EOF' >/dev/null
+SELECT pgduet.sequence_align(:'s'::regclass, :'f'::bigint);
+EOF
+        done
+        info "sequence $seq: node A odd, node B even, both above $floor"
+    done
+}
+
+# The subscription's connection string: the peer's DSN, plus a connect timeout
+# and TCP keepalives unless the DSN sets them. Without them an apply worker that
+# tries to connect while the peer machine is rebooting waits for the kernel's TCP
+# timeout (about three minutes on two VMs) and replication waits with it
+# (docs/scenarios.md, s2).
+sub_conn() {
+    local c="$1" kv
+    for kv in connect_timeout=10 keepalives_idle=30 keepalives_interval=10 keepalives_count=3; do
+        printf '%s' "$c" | grep -Eq "(^|[[:space:]])${kv%%=*}[[:space:]]*=" || c="$c $kv"
+    done
+    printf '%s application_name=pgduet_sub' "$c"
+}
+
+create_subscription() {
+    # $1 = node that subscribes, $2 = copy_data (true|false)
+    local node="$1" copy="$2" peer
+    peer="$(other "$node")"
+    q "$node" -v conn="$(sub_conn "$(peer_dsn_of "$peer")")" -v copy="$copy" <<'EOF' >/dev/null
+CREATE SUBSCRIPTION pgduet_sub CONNECTION :'conn'
+    PUBLICATION pgduet_pub, pgduet_pub_meta
+    WITH (origin = none, copy_data = :copy);
+EOF
+}
+
+wait_tables_ready() {
+    local node="$1" limit="$2" waited=0 n
+    while :; do
+        n="$(q "$node" <<'EOF'
+SELECT count(*) FROM pg_subscription_rel r JOIN pg_subscription s ON s.oid = r.srsubid
+WHERE s.subname = 'pgduet_sub' AND r.srsubstate <> 'r';
+EOF
+)"
+        [ "$n" = "0" ] && return 0
+        [ "$waited" -ge "$limit" ] && return 1
+        sleep 1; waited=$((waited + 1))
+    done
+}
+
+# wait until node $2 has applied everything node $1 committed before now
+wait_one_way() {
+    local from="$1" to="$2" limit="$3" seq waited=0 ok
+    seq="$(q "$from" <<'EOF'
+SELECT pgduet.beat();
+EOF
+)"
+    while :; do
+        ok="$(q "$to" -v s="$seq" <<'EOF'
+SELECT pgduet.peer_seq() >= :'s'::bigint;
+EOF
+)"
+        [ "$ok" = "t" ] && return 0
+        [ "$waited" -ge "$((limit * 5))" ] && return 1
+        sleep 0.2; waited=$((waited + 1))
+    done
+}
+
+wait_sync() {
+    local limit="$1"
+    wait_one_way a b "$limit" || return 1
+    wait_one_way b a "$limit" || return 1
+}
+
+managed_tables() {
+    q "$1" <<'EOF'
+SELECT format('%I.%I', n.nspname, c.relname)
+FROM pgduet.managed m JOIN pg_class c ON c.oid = m.rel JOIN pg_namespace n ON n.oid = c.relnamespace ORDER BY 1;
+EOF
+}
+
+# -------------------------------------------------------------- commands ----
+cmd_init() {
+    local tables="" all=0 copy_schema=0 assume=0 sync_timeout=3600
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --tables) tables="${2:-}"; shift 2 ;;
+            --all) all=1; shift ;;
+            --copy-schema) copy_schema=1; shift ;;
+            --assume-synced) assume=1; shift ;;
+            --sync-timeout) sync_timeout="${2:-}"; shift 2 ;;
+            *) die "init: unknown option $1" ;;
+        esac
+    done
+    valid_uint "$sync_timeout" || die "init: --sync-timeout must be a number of seconds"
+    [ "$all" = 1 ] || [ -n "$tables" ] || die "init: give --tables a,b,... or --all"
+
+    info "checking both nodes"
+    local bad=0
+    do_precheck a || bad=1
+    do_precheck b || bad=1
+    [ "$bad" = 0 ] || die "precheck failed; nothing was changed"
+
+    local enc_a enc_b
+    enc_a="$(echo "SELECT current_setting('server_encoding');" | q a)"
+    enc_b="$(echo "SELECT current_setting('server_encoding');" | q b)"
+    [ "$enc_a" = "$enc_b" ] || die "server_encoding differs ($enc_a vs $enc_b)"
+
+    # Decide which tables to manage BEFORE changing anything.
+    local lsrc=a csrc="" cdst=""
+    if [ "$copy_schema" = 1 ]; then
+        local na nb
+        na="$(user_tables_sql count | q a)"
+        nb="$(user_tables_sql count | q b)"
+        if [ "$na" -gt 0 ] && [ "$nb" = 0 ]; then csrc=a; cdst=b
+        elif [ "$nb" -gt 0 ] && [ "$na" = 0 ]; then csrc=b; cdst=a
+        else die "init --copy-schema: exactly one node must have user tables (A has $na, B has $nb)"; fi
+        lsrc="$csrc"
+    fi
+
+    local list="" t
+    if [ "$all" = 1 ]; then
+        local nopk
+        nopk="$(user_tables_sql nopk | q "$lsrc")"
+        [ -z "$nopk" ] || die "these tables have no primary key and cannot be managed: $nopk (add a key, or list the others with --tables). Nothing was changed"
+        list="$(user_tables_sql list | q "$lsrc")"
+        [ -n "$list" ] || die "init --all: node $lsrc has no user tables"
+    else
+        local IFS_save="$IFS"; IFS=','
+        for t in $tables; do
+            IFS="$IFS_save"
+            valid_table "$t" || die "init: invalid table name: $t"
+            list="$list $(qualify "$t")"
+        done
+        IFS="$IFS_save"
+    fi
+    for t in $list; do
+        valid_table "$t" || die "table name $t needs quoting, which this tool does not support"
+        [ "$(q "$lsrc" -v t="$t" <<'EOF'
+SELECT to_regclass(:'t') IS NOT NULL
+   AND EXISTS (SELECT 1 FROM pg_index WHERE indrelid = to_regclass(:'t') AND indisprimary);
+EOF
+)" = t ] || die "table $t does not exist on node $lsrc or has no primary key. Nothing was changed"
+    done
+    check_table_owners $list || die "the role pgduet runs as must own the tables it manages (or have the privileges of their owner). Nothing was changed"
+
+    if [ -n "$csrc" ]; then
+        info "copying schema from node $csrc to node $cdst (pg_dump --schema-only)"
+        # shellcheck disable=SC2086
+        $PGDUET_PG_DUMP "$(dsn_of "$csrc")" --schema-only --no-publications --no-subscriptions --exclude-schema=pgduet \
+            | q "$cdst" -1 >/dev/null || die "schema copy failed"
+    fi
+
+    info "installing the pgduet schema"
+    install_sql a
+    install_sql b
+
+    info "comparing table definitions"
+    local sa sb src="" has_a has_b
+    for t in $list; do
+        sa="$(table_sig a "$t")"; sb="$(table_sig b "$t")"
+        [ "$sa" != missing ] || die "table $t does not exist on node A"
+        [ "$sb" != missing ] || die "table $t does not exist on node B (use --copy-schema, or create it there)"
+        [ "$sa" = "$sb" ] || die "table $t is defined differently on the two nodes (columns, types, NOT NULL or primary key)"
+        has_a="$(table_has_rows a "$t")"; has_b="$(table_has_rows b "$t")"
+        if [ "$has_a" = t ] && [ "$has_b" = t ]; then
+            [ "$assume" = 1 ] || die "table $t has rows on both nodes; pgduet cannot merge them. If the data is identical, pass --assume-synced"
+        elif [ "$has_a" = t ]; then
+            [ -z "$src" ] || [ "$src" = a ] || die "some tables have data only on A and others only on B; load one node first"
+            src=a
+        elif [ "$has_b" = t ]; then
+            [ -z "$src" ] || [ "$src" = b ] || die "some tables have data only on A and others only on B; load one node first"
+            src=b
+        fi
+    done
+    [ "$assume" = 0 ] || src=""
+
+    info "registering tables"
+    for t in $list; do
+        add_table_node a "$t"
+        add_table_node b "$t"
+    done
+    for t in $list; do align_sequences "$t"; done
+
+    echo "SELECT pgduet.ensure_publications();" | q a >/dev/null
+    echo "SELECT pgduet.ensure_publications();" | q b >/dev/null
+
+    if [ -n "$src" ]; then
+        local dst; dst="$(other "$src")"
+        info "node $src has data: node $dst subscribes first and copies it"
+        info "until init finishes, write ONLY to node $src"
+        create_subscription "$dst" true
+        wait_tables_ready "$dst" "$sync_timeout" || die "initial copy did not finish within ${sync_timeout}s; it continues in the background. When 'pgduet status' shows no table in synchronisation, run on node $src: CREATE SUBSCRIPTION pgduet_sub ... WITH (origin = none, copy_data = false)"
+        local stray=0 n
+        for t in $list; do
+            n="$(q "$dst" -v t="$t" -v n="$(node_num "$dst")" <<'EOF'
+SELECT format('SELECT count(*) FROM %s WHERE pgduet_node = %L', :'t'::regclass, :'n') \gexec
+EOF
+)"
+            stray=$((stray + n))
+        done
+        [ "$stray" = 0 ] || warn "$stray row(s) were written on node $dst during the initial copy. They were made before node $src subscribed and will NOT reach it. Update them once (UPDATE ... SET col = col) after init to send them."
+        create_subscription "$src" false
+    else
+        create_subscription a false
+        create_subscription b false
+    fi
+
+    wait_sync 60 || warn "replication did not confirm a heartbeat within 60s; check 'pgduet status'"
+    info "done. Tables: $(echo $list)"
+}
+
+cmd_wait() {
+    local limit=60
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --timeout) limit="${2:-}"; shift 2 ;;
+            *) die "wait: unknown option $1" ;;
+        esac
+    done
+    valid_uint "$limit" || die "wait: --timeout must be a number of seconds"
+    wait_sync "$limit" || die "replication did not catch up within ${limit}s"
+}
+
+status_text_sql() {
+    cat <<'EOF'
+WITH s AS (SELECT pgduet.status() AS j)
+SELECT line FROM s, LATERAL (VALUES
+  (format('node %s  (PostgreSQL %s, pgduet %s, database %s, %s managed table(s))', j->>'node_id', j->>'server_version', j->>'pgduet_version', j->>'database', j->>'managed_tables')),
+  (format('  receiving   subscription %s, apply worker %s, %s table(s) still copying',
+          CASE WHEN j->'subscription' = 'null' OR j->'subscription' IS NULL THEN 'MISSING' WHEN (j#>>'{subscription,enabled}')::boolean THEN 'enabled' ELSE 'DISABLED' END,
+          coalesce('pid ' || (j#>>'{subscription,worker_pid}'), 'NOT RUNNING'),
+          coalesce(j#>>'{subscription,tables_not_ready}', '?'))),
+  (format('              apply errors %s, last heartbeat from peer %s ago (transit %s ms, includes clock difference)',
+          coalesce(j#>>'{subscription,stats,apply_error_count}', '?'),
+          coalesce((j#>>'{peer_heartbeat,age_s}') || ' s', 'never'),
+          coalesce(j#>>'{peer_heartbeat,delay_ms}', '?'))),
+  (format('  sending     slot %s, wal_status %s, lag %s, WAL held %s (max_slot_wal_keep_size %s)',
+          CASE WHEN j->'slot' = 'null' OR j->'slot' IS NULL THEN 'MISSING' WHEN (j#>>'{slot,active}')::boolean THEN 'active' ELSE 'INACTIVE' END,
+          coalesce(j#>>'{slot,wal_status}', '?'),
+          coalesce(pg_size_pretty((j#>>'{slot,lag_bytes}')::numeric), '?'),
+          coalesce(pg_size_pretty((j#>>'{slot,retained_wal_bytes}')::numeric), '?'),
+          j#>>'{settings,max_slot_wal_keep_size}')),
+  (format('              replay lag %s (reported by the peer; empty when idle)',
+          coalesce((j#>>'{sender,replay_lag_ms}') || ' ms', '-'))),
+  (format('  conflicts   %s total, %s in the last 24 h %s', j#>>'{conflicts,total}', j#>>'{conflicts,last_24h}', j#>>'{conflicts,by_kind}')),
+  (format('  tombstones  %s (oldest %s)', j#>>'{tombstones,count}', coalesce(j#>>'{tombstones,oldest}', '-')))
+) AS v(line)
+UNION ALL
+SELECT '  WARNING     ' || w FROM s, LATERAL jsonb_array_elements_text(j->'warnings') AS w;
+EOF
+}
+
+cmd_status() {
+    local json=0 probe=1
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --json) json=1; shift ;;
+            --no-probe) probe=0; shift ;;
+            *) die "status: unknown option $1" ;;
+        esac
+    done
+    if [ "$probe" = 1 ]; then
+        # a fresh heartbeat each way; give it a moment, but never fail on it
+        wait_sync 3 2>/dev/null || true
+    fi
+    if [ "$json" = 1 ]; then
+        local ja jb
+        ja="$(echo "SELECT pgduet.status();" | q a)"
+        jb="$(echo "SELECT pgduet.status();" | q b)"
+        printf '{"a":%s,"b":%s}\n' "$ja" "$jb"
+    else
+        status_text_sql | q a
+        status_text_sql | q b
+    fi
+}
+
+cmd_conflicts() {
+    local node="" limit=50 since="" table="" json=0
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --node) node="${2:-}"; shift 2 ;;
+            --limit) limit="${2:-}"; shift 2 ;;
+            --since) since="${2:-}"; shift 2 ;;
+            --table) table="${2:-}"; shift 2 ;;
+            --json) json=1; shift ;;
+            *) die "conflicts: unknown option $1" ;;
+        esac
+    done
+    valid_uint "$limit" || die "conflicts: --limit must be a number"
+    case "$node" in ''|a|b) ;; *) die "conflicts: --node must be a or b" ;; esac
+    if [ -n "$table" ]; then
+        valid_table "$table" || die "conflicts: invalid table name"
+        table="$(qualify "$table")"
+    fi
+    local nodes="a b" n
+    [ -z "$node" ] || nodes="$node"
+    for n in $nodes; do
+        if [ "$json" = 1 ]; then
+            q "$n" -v lim="$limit" -v since="$since" -v tbl="$table" <<'EOF'
+SELECT coalesce(jsonb_agg(to_jsonb(c) ORDER BY c.id DESC), '[]'::jsonb) FROM (
+  SELECT * FROM pgduet.conflict_log
+  WHERE (:'since' = '' OR at > clock_timestamp() - NULLIF(:'since', '')::interval)
+    AND (:'tbl' = '' OR tbl = :'tbl')
+  ORDER BY id DESC LIMIT :'lim'::int) c;
+EOF
+        else
+            printf 'node %s\n' "$n"
+            q "$n" -v lim="$limit" -v since="$since" -v tbl="$table" <<'EOF'
+SELECT format('  %s  %s %s  %s -> %s  local=(%s,%s) remote=(%s,%s)%s',
+              to_char(at, 'YYYY-MM-DD HH24:MI:SS.MS'), tbl, pk, kind, resolution,
+              coalesce(local_ts::text, '-'), coalesce(local_node::text, '-'),
+              coalesce(remote_ts::text, '-'), coalesce(remote_node::text, '-'),
+              coalesce(' tombstone=' || tomb_ts::text, ''))
+FROM pgduet.conflict_log
+WHERE (:'since' = '' OR at > clock_timestamp() - NULLIF(:'since', '')::interval)
+  AND (:'tbl' = '' OR tbl = :'tbl')
+ORDER BY id DESC LIMIT :'lim'::int;
+EOF
+        fi
+    done
+}
+
+# the settings every comparison runs under, so text output is the same on both nodes
+VERIFY_SET="SET TimeZone = 'UTC'; SET DateStyle = 'ISO, YMD'; SET IntervalStyle = 'postgres'; SET extra_float_digits = 3; SET bytea_output = 'hex';"
+
+cmd_verify() {
+    local wait_s="" diff=0 fk=0
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --wait) wait_s="${2:-}"; shift 2 ;;
+            --diff) diff=1; shift ;;
+            --fk) fk=1; shift ;;
+            *) die "verify: unknown option $1" ;;
+        esac
+    done
+    if [ -n "$wait_s" ]; then
+        valid_uint "$wait_s" || die "verify: --wait must be a number of seconds"
+        wait_sync "$wait_s" || die "replication did not catch up within ${wait_s}s; not comparing"
+    fi
+    local ta tb t ha hb rc=0
+    ta="$(managed_tables a)"; tb="$(managed_tables b)"
+    if [ "$ta" != "$tb" ]; then
+        printf 'DIFF   managed table lists differ\n   A: %s\n   B: %s\n' "$(echo $ta)" "$(echo $tb)"
+        rc=2
+    fi
+    for t in $ta; do
+        case " $(echo $tb) " in *" $t "*) ;; *) continue ;; esac
+        ha="$( { echo "$VERIFY_SET"; echo "SELECT n || ' rows, hash ' || hash FROM pgduet.table_hash(:'t'::regclass);"; } | q a -v t="$t")"
+        hb="$( { echo "$VERIFY_SET"; echo "SELECT n || ' rows, hash ' || hash FROM pgduet.table_hash(:'t'::regclass);"; } | q b -v t="$t")"
+        if [ "$ha" = "$hb" ]; then
+            printf 'OK     %s  %s\n' "$t" "$ha"
+        else
+            printf 'DIFF   %s\n   A: %s\n   B: %s\n' "$t" "$ha" "$hb"
+            rc=2
+            if [ "$diff" = 1 ]; then
+                local tmp; tmp="$(mktemp -d "${TMPDIR:-/tmp}/pgduet.XXXXXX")"
+                { echo "$VERIFY_SET"; echo "SELECT pk || ' ' || hash FROM pgduet.table_rows(:'t'::regclass);"; } | q a -v t="$t" | LC_ALL=C sort > "$tmp/a"
+                { echo "$VERIFY_SET"; echo "SELECT pk || ' ' || hash FROM pgduet.table_rows(:'t'::regclass);"; } | q b -v t="$t" | LC_ALL=C sort > "$tmp/b"
+                LC_ALL=C comm -23 "$tmp/a" "$tmp/b" | sed 's/ [0-9a-f]*$//' | head -20 | sed 's/^/   only or different on A: /'
+                LC_ALL=C comm -13 "$tmp/a" "$tmp/b" | sed 's/ [0-9a-f]*$//' | head -20 | sed 's/^/   only or different on B: /'
+                rm -f "$tmp/a" "$tmp/b"; rmdir "$tmp"
+            fi
+        fi
+    done
+    if [ "$fk" = 1 ]; then
+        local n o
+        for n in a b; do
+            o="$(echo "SELECT format('%s on %s -> %s: %s orphan(s)', constraint_name, child, parent, orphans) FROM pgduet.check_fk() WHERE orphans > 0;" | q "$n")"
+            if [ -n "$o" ]; then
+                printf 'ORPHAN node %s\n%s\n' "$n" "$(printf '%s\n' "$o" | sed 's/^/   /')"
+                rc=2
+            else
+                printf 'OK     node %s has no foreign-key orphans\n' "$n"
+            fi
+        done
+    fi
+    return $rc
+}
+
+cmd_add_table() {
+    [ $# -eq 1 ] || die "add-table: give exactly one table"
+    valid_table "$1" || die "add-table: invalid table name: $1"
+    local t sa sb has_a has_b
+    t="$(qualify "$1")"
+    sa="$(table_sig a "$t")"; sb="$(table_sig b "$t")"
+    [ "$sa" != missing ] || die "table $t does not exist on node A"
+    [ "$sb" != missing ] || die "table $t does not exist on node B (create it with 'pgduet ddl')"
+    [ "$sa" = "$sb" ] || die "table $t is defined differently on the two nodes"
+    check_table_owners "$t" || die "add-table: the role pgduet runs as must own $t (or have the privileges of its owner)"
+    has_a="$(table_has_rows a "$t")"; has_b="$(table_has_rows b "$t")"
+    if [ "$has_a" != "$has_b" ]; then
+        die "table $t has rows on one node only; add-table does not copy data. Load the same rows on the other node first"
+    fi
+    [ "$has_a" = f ] || warn "table $t already has rows; they are assumed identical on both nodes (check with 'pgduet verify')"
+    add_table_node a "$t"
+    add_table_node b "$t"
+    align_sequences "$t"
+    refresh_subscriptions
+    info "now managing $t"
+}
+
+refresh_subscriptions() {
+    local n
+    for n in a b; do
+        echo "ALTER SUBSCRIPTION pgduet_sub REFRESH PUBLICATION WITH (copy_data = false);" | q "$n" >/dev/null
+    done
+}
+
+cmd_ddl() {
+    local sql="" file="" register=1
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            -f) file="${2:-}"; shift 2 ;;
+            --no-register) register=0; shift ;;
+            -*) die "ddl: unknown option $1" ;;
+            *) [ -z "$sql" ] || die "ddl: give one SQL string or -f FILE"; sql="$1"; shift ;;
+        esac
+    done
+    if [ -n "$file" ]; then
+        [ -z "$sql" ] || die "ddl: give one SQL string or -f FILE, not both"
+        [ -r "$file" ] || die "ddl: cannot read $file"
+        sql="$(cat "$file")"
+    fi
+    [ -n "$sql" ] || die "ddl: nothing to run"
+
+    local before after t new=""
+    before="$(echo "SELECT qname FROM pgduet.candidate_tables();" | q a)"
+
+    info "node A: running"
+    if ! printf '%s\n' "$sql" | q a -1 >/dev/null; then
+        die "the SQL failed on node A and was rolled back there; node B was not touched"
+    fi
+    info "node B: running"
+    if ! printf '%s\n' "$sql" | q b -1 >/dev/null; then
+        printf 'pgduet: error: the SQL succeeded on node A but FAILED on node B (rolled back there).\n' >&2
+        printf 'pgduet: the two schemas now differ. Fix the cause and run the same SQL on node B only,\n' >&2
+        printf 'pgduet: or undo it on node A. Until then replication of the affected tables may stop.\n' >&2
+        exit 3
+    fi
+
+    # the generated triggers list some columns by name (large values are
+    # rebuilt on update), so regenerate them after any schema change
+    local nd
+    for nd in a b; do
+        echo "SELECT pgduet.refresh_table(rel) FROM pgduet.managed;" | q "$nd" >/dev/null \
+            || warn "node $nd: could not regenerate the pgduet triggers; run 'pgduet upgrade'"
+    done
+
+    after="$(echo "SELECT qname FROM pgduet.candidate_tables() WHERE NOT managed;" | q a)"
+    for t in $after; do
+        case " $(echo $before) " in *" $t "*) ;; *) new="$new $t" ;; esac
+    done
+    if [ "$register" = 1 ] && [ -n "$new" ]; then
+        local registered=0 haspk
+        for t in $new; do
+            if ! valid_table "$t"; then warn "new table $t needs quoting; not registered"; continue; fi
+            haspk="$(q a -v t="$t" <<'EOF'
+SELECT has_pk FROM pgduet.candidate_tables() WHERE qname = :'t';
+EOF
+)"
+            if [ "$haspk" != t ]; then
+                warn "new table $t has no primary key: NOT managed and NOT replicated"
+                continue
+            fi
+            add_table_node a "$t"
+            add_table_node b "$t"
+            align_sequences "$t"
+            info "now managing new table $t"
+            registered=1
+        done
+        [ "$registered" = 0 ] || refresh_subscriptions
+    fi
+    info "done on both nodes"
+}
+
+cmd_purge() {
+    local tomb="7 days" conf="30 days" force=0
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --tombstones) tomb="${2:-}"; shift 2 ;;
+            --conflicts) conf="${2:-}"; shift 2 ;;
+            --force) force=1; shift ;;
+            *) die "purge: unknown option $1" ;;
+        esac
+    done
+    if [ "$force" = 0 ]; then
+        wait_sync 30 || die "replication is not caught up. A tombstone purged while the peer still has unsent changes can let deleted rows come back. Fix replication first, or pass --force"
+    fi
+    local n r
+    for n in a b; do
+        r="$(q "$n" -v t="$tomb" -v c="$conf" <<'EOF'
+SELECT pgduet.purge_tombstones(:'t'::interval) || ' tombstone(s), ' || pgduet.purge_conflicts(:'c'::interval) || ' conflict log row(s)';
+EOF
+)"
+        info "node $n: purged $r"
+    done
+}
+
+cmd_upgrade() {
+    local n
+    for n in a b; do
+        install_sql "$n"
+        echo "SELECT pgduet.refresh_table(rel) FROM pgduet.managed; SELECT pgduet.ensure_publications();" | q "$n" >/dev/null
+        info "node $n: pgduet $(echo "SELECT pgduet.version();" | q "$n")"
+    done
+}
+
+cmd_teardown() {
+    local purge=0 yes=0
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --purge) purge=1; shift ;;
+            --yes) yes=1; shift ;;
+            *) die "teardown: unknown option $1" ;;
+        esac
+    done
+    if [ "$yes" = 0 ]; then
+        printf 'This stops replication between the two nodes' >&2
+        [ "$purge" = 0 ] || printf ', drops the pgduet_* columns and the conflict log' >&2
+        printf '. Type yes to continue: ' >&2
+        local ans; read -r ans
+        [ "$ans" = yes ] || die "aborted"
+    fi
+    local n
+    for n in a b; do
+        # DROP SUBSCRIPTION also drops the slot on the peer; if the peer is
+        # unreachable, detach from the slot and report it instead of hanging
+        if ! echo "DROP SUBSCRIPTION IF EXISTS pgduet_sub;" | q "$n" >/dev/null 2>&1; then
+            warn "node $n: could not drop the slot on the peer; detaching. Drop slot pgduet_sub on node $(other "$n") by hand or it will hold WAL forever"
+            q "$n" <<'EOF' >/dev/null
+ALTER SUBSCRIPTION pgduet_sub DISABLE;
+ALTER SUBSCRIPTION pgduet_sub SET (slot_name = NONE);
+DROP SUBSCRIPTION pgduet_sub;
+EOF
+        fi
+    done
+    # Neither node subscribes any more, so a slot pgduet_sub left on a node is an
+    # orphan: the peer that used it was rebuilt, or its subscription was detached
+    # above. It would hold WAL forever and make the next init refuse to start.
+    local left
+    for n in a b; do
+        left="$(q "$n" <<'EOF'
+SELECT CASE WHEN active THEN 'active' ELSE 'dropped' END
+FROM pg_replication_slots WHERE slot_name = 'pgduet_sub' AND database = current_database();
+EOF
+)" || left=""
+        case "$left" in
+            dropped) echo "SELECT pg_drop_replication_slot('pgduet_sub');" | q "$n" >/dev/null \
+                         && info "node $n: dropped the leftover replication slot pgduet_sub" \
+                         || warn "node $n: could not drop the leftover replication slot pgduet_sub; drop it by hand" ;;
+            active)  warn "node $n: replication slot pgduet_sub is still in use by a connection; drop it by hand once it is idle" ;;
+        esac
+    done
+    for n in a b; do
+        if [ "$(echo "SELECT to_regnamespace('pgduet') IS NOT NULL;" | q "$n")" != t ]; then
+            continue
+        fi
+        q "$n" -v drop="$purge" -1 <<'EOF' >/dev/null
+DROP PUBLICATION IF EXISTS pgduet_pub;
+DROP PUBLICATION IF EXISTS pgduet_pub_meta;
+SELECT pgduet.remove_table(rel, :'drop' = '1', false) FROM pgduet.managed;
+EOF
+        if [ "$purge" = 1 ]; then
+            echo "DROP SCHEMA pgduet CASCADE;" | q "$n" >/dev/null
+        fi
+        info "node $n: replication removed"
+    done
+    info "sequences keep INCREMENT BY 2; change them back by hand if you want"
+}
+
+# ------------------------------------------------------------------ main ----
+main() {
+    local config=""
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --config) config="${2:-}"; [ -n "$config" ] || die "--config needs a file"; shift 2 ;;
+            -h|--help|help) usage; exit 0 ;;
+            *) break ;;
+        esac
+    done
+    [ $# -gt 0 ] || { usage >&2; exit 1; }
+    local cmd="$1"; shift
+    case "$cmd" in
+        version|--version) echo "pgduet $PGDUET_VERSION"; exit 0 ;;
+    esac
+    if [ -n "$config" ]; then load_config "$config"
+    elif [ -r ./pgduet.conf ]; then load_config ./pgduet.conf
+    fi
+    require_config
+    case "$cmd" in
+        init) cmd_init "$@" ;;
+        status) cmd_status "$@" ;;
+        conflicts) cmd_conflicts "$@" ;;
+        verify) cmd_verify "$@" ;;
+        wait) cmd_wait "$@" ;;
+        ddl) cmd_ddl "$@" ;;
+        add-table) cmd_add_table "$@" ;;
+        purge) cmd_purge "$@" ;;
+        upgrade) cmd_upgrade "$@" ;;
+        teardown) cmd_teardown "$@" ;;
+        *) die "unknown command: $cmd (try --help)" ;;
+    esac
+}
+
+main "$@"

@@ -1,0 +1,85 @@
+# Two pgduet nodes on one host, for Docker Compose, rootless Docker included.
+#
+# Nothing here needs root on the host or in the containers:
+#   - the servers run as the image's postgres user (UID 999), not as root
+#   - every Linux capability is dropped and no-new-privileges is set
+#   - data lives in named volumes, which the engine creates with the right owner
+#     (no host directory that would have to be chowned)
+#   - published ports are above 1024 and bound to 127.0.0.1 only
+#   - no privileged mode, no host network
+# The only bind mounts are read-only script files from this repository.
+#
+# Usage: see README.md in this directory.
+name: pgduet-example
+
+x-hardening: &hardening
+  user: postgres
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  mem_limit: 1g
+
+x-db: &db
+  <<: *hardening
+  image: postgres:16
+  environment:
+    POSTGRES_DB: app
+    POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    # read once by initdb/10-pgduet-role.sh to set the pgduet role's password
+    PGDUET_PASSWORD: ${PGDUET_PASSWORD:?set PGDUET_PASSWORD in .env}
+  command:
+    - postgres
+    - -c
+    - wal_level=logical
+    - -c
+    - max_slot_wal_keep_size=1GB
+  healthcheck:
+    test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "app"]
+    interval: 2s
+    timeout: 3s
+    retries: 30
+
+services:
+  db-a:
+    <<: *db
+    ports: ["127.0.0.1:${PGDUET_A_PORT:-55451}:5432"]
+    volumes:
+      - db-a-data:/var/lib/postgresql/data
+      - ./initdb:/docker-entrypoint-initdb.d:ro
+      - ../../sql/grants.sql:/pgduet/grants.sql:ro
+
+  db-b:
+    <<: *db
+    ports: ["127.0.0.1:${PGDUET_B_PORT:-55452}:5432"]
+    volumes:
+      - db-b-data:/var/lib/postgresql/data
+      - ./initdb:/docker-entrypoint-initdb.d:ro
+      - ../../sql/grants.sql:/pgduet/grants.sql:ro
+
+  # The CLI, run on demand:  docker compose run --rm pgduet status
+  # The postgres image already has psql and pg_dump; nothing else is needed.
+  pgduet:
+    <<: *hardening
+    image: postgres:16
+    profiles: [cli]
+    entrypoint: ["/pgduet/bin/pgduet"]
+    command: ["--help"]
+    depends_on:
+      db-a: {condition: service_healthy}
+      db-b: {condition: service_healthy}
+    volumes:
+      - ../../bin:/pgduet/bin:ro
+      - ../../sql:/pgduet/sql:ro
+    environment:
+      # how the CLI reaches each node (password from PGPASSWORD)
+      PGPASSWORD: ${PGDUET_PASSWORD}
+      PGDUET_A_DSN: host=db-a dbname=app user=pgduet
+      PGDUET_B_DSN: host=db-b dbname=app user=pgduet
+      # how each node reaches the other. The subscriptions are owned by pgduet,
+      # which is not a superuser, so PostgreSQL 16 requires the password inside
+      # this string (password_required); it is stored in pg_subscription.
+      PGDUET_A_PEER_DSN: host=db-a dbname=app user=pgduet password=${PGDUET_PASSWORD}
+      PGDUET_B_PEER_DSN: host=db-b dbname=app user=pgduet password=${PGDUET_PASSWORD}
+
+volumes:
+  db-a-data:
+  db-b-data:

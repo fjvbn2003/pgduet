@@ -1,0 +1,43 @@
+# pgduet node b, rootless Podman (Quadlet). Copy this directory's files to
+# ~/.config/containers/systemd/ and run: systemctl --user daemon-reload
+# See ../README.md for the secrets and files it expects.
+[Unit]
+Description=pgduet node b (PostgreSQL 16)
+Wants=network-online.target
+After=network-online.target
+
+[Container]
+ContainerName=pgduet-b
+# fully qualified: rootless Podman does not guess registries for short names
+Image=docker.io/library/postgres:16
+# run as the image's postgres user (UID/GID 999) from the start: with every
+# capability dropped, the entrypoint could not switch from root to postgres.
+# Quadlet takes numeric IDs here.
+User=999
+Group=999
+DropCapability=all
+NoNewPrivileges=true
+Network=pgduet.network
+# above 1024 and on loopback only; see README for exposing it to another host
+PublishPort=127.0.0.1:55452:5432
+Volume=pgduet-b-data.volume:/var/lib/postgresql/data
+# read-only scripts, relabelled for SELinux (z: shared by both containers)
+Volume=%h/.local/share/pgduet/initdb:/docker-entrypoint-initdb.d:ro,z
+Volume=%h/.local/share/pgduet/sql/grants.sql:/pgduet/grants.sql:ro,z
+Environment=POSTGRES_DB=app
+# podman secrets (podman secret create ...), never written into the unit
+Secret=pgduet-superuser,type=env,target=POSTGRES_PASSWORD
+Secret=pgduet-password,type=env,target=PGDUET_PASSWORD
+Exec=postgres -c wal_level=logical -c max_slot_wal_keep_size=1GB
+HealthCmd=pg_isready -h 127.0.0.1 -U postgres -d app
+HealthInterval=5s
+# a memory limit needs the memory controller delegated to the user (cgroup v2).
+# Newer Podman also has Memory=1g; PodmanArgs works on older Quadlet too.
+PodmanArgs=--memory=1g
+
+[Service]
+Restart=on-failure
+TimeoutStartSec=300
+
+[Install]
+WantedBy=default.target

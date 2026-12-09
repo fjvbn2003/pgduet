@@ -1,0 +1,6 @@
+# A user-defined network, so the two containers find each other by name
+# (aardvark-dns). The default "podman" network has no DNS, and a container
+# started without a network in rootless mode (pasta or slirp4netns) cannot
+# reach another container directly at all.
+[Network]
+NetworkName=pgduet

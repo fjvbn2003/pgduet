@@ -1,0 +1,5 @@
+# Data of node b. Podman creates the volume on first use and hands its root to
+# the container's user (UID 999 inside, a subordinate UID outside), so no chown
+# and no :U are needed. Inspect it with: podman unshare ls -ln $(podman volume inspect -f '{{.Mountpoint}}' pgduet-b-data)
+[Volume]
+VolumeName=pgduet-b-data
