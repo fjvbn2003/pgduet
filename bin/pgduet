@@ -7,6 +7,10 @@
 set -euo pipefail
 
 PGDUET_VERSION="0.1.0"
+# Oldest PostgreSQL major version pgduet can run on, and the newest one the test
+# suite has run against. docs/versions.md has the reasons and the results.
+PGDUET_MIN_PG=16
+PGDUET_MAX_TESTED_PG=19
 SELF_DIR="$(cd "$(dirname "$0")" && pwd)"
 SQL_FILE="${PGDUET_SQL_FILE:-$SELF_DIR/../sql/pgduet.sql}"
 
@@ -59,6 +63,9 @@ Configuration (environment, or KEY=VALUE lines in --config FILE / ./pgduet.conf)
   PGDUET_PSQL, PGDUET_PG_DUMP           client commands (default: psql, pg_dump)
 Passwords: use PGPASSFILE / ~/.pgpass. Do not put them on the command line.
 
+PostgreSQL 16 or later on both nodes; the two nodes may run different major
+versions (docs/versions.md). init refuses older servers.
+
 Exit status: 0 ok, 1 error, 2 verify found a difference, 3 ddl applied on one node only.
 EOF
 }
@@ -108,6 +115,48 @@ q() {
     # psql exits 3 on an SQL error; the tool reserves 2 and 3 for verify and
     # ddl, so every other failure is reported as 1
     $PGDUET_PSQL "$(dsn_of "$node")" -X -q -A -t -v ON_ERROR_STOP=1 -v VERBOSITY=terse "$@" || return 1
+}
+
+# -------------------------------------------------------------- versions ----
+# Major version of each node, filled in by check_versions.
+VER_A=0
+VER_B=0
+ver_of() { case "$1" in a) printf '%s' "$VER_A" ;; b) printf '%s' "$VER_B" ;; esac; }
+
+# Runs before anything else in init, and on its own query, because the precheck
+# query itself names things an older server does not have (the predefined role
+# pg_create_subscription, for one) and would fail there with an error that says
+# nothing about the version.
+#
+# Why 16: a pgduet subscription needs origin = none, which asks the publisher to
+# send only changes that were written on it and not the ones it applied from
+# this node. PostgreSQL 15 and older always forward everything, so every change
+# would travel back to the node that made it. A publication row filter on
+# pgduet_node (15) cannot replace it: a DELETE of a row the peer wrote last is
+# not sent at all, and an UPDATE of such a row is sent as an INSERT
+# (docs/versions.md, "Why not 15").
+check_versions() {
+    local n v full maj bad=0
+    for n in a b; do
+        v="$(echo "SELECT current_setting('server_version_num') || ' ' || current_setting('server_version');" | q "$n")" \
+            || die "node $n: cannot connect or cannot read the server version"
+        full="${v#* }"; v="${v%% *}"
+        valid_uint "$v" || die "node $n: unexpected server_version_num: $v"
+        maj=$((v / 10000))
+        case "$n" in a) VER_A="$maj" ;; b) VER_B="$maj" ;; esac
+        if [ "$maj" -lt "$PGDUET_MIN_PG" ]; then
+            printf '  node %s  FAIL  PostgreSQL %s is not supported: pgduet needs version %s or later. Subscriptions have no "origin = none" before 16, so every change this node applies from its peer would be sent straight back, and no setting of an older server stops that safely (docs/versions.md)\n' \
+                "$n" "$full" "$PGDUET_MIN_PG" >&2
+            bad=1
+        elif [ "$maj" -gt "$PGDUET_MAX_TESTED_PG" ]; then
+            printf '  node %s  warn  PostgreSQL %s is newer than the newest version pgduet has been tested with (%s)\n' \
+                "$n" "$full" "$PGDUET_MAX_TESTED_PG" >&2
+        fi
+    done
+    [ "$bad" = 0 ] || die "unsupported PostgreSQL version; nothing was changed"
+    if [ "$VER_A" != "$VER_B" ]; then
+        info "node A runs PostgreSQL $VER_A and node B runs PostgreSQL $VER_B. Different major versions replicate with each other; meant for the time an upgrade takes (docs/versions.md)"
+    fi
 }
 
 # ------------------------------------------------------------ validation ----
@@ -174,12 +223,24 @@ WITH me AS (SELECT r.rolsuper, r.rolreplication,
                   current_setting('max_logical_replication_workers')::int AS max_lrw,
                   (SELECT count(*) FROM pg_stat_subscription WHERE pid IS NOT NULL)::int AS used_lrw,
                   current_setting('max_worker_processes')::int AS max_workers,
-                  current_setting('max_sync_workers_per_subscription')::int AS sync_workers)
+                  current_setting('max_sync_workers_per_subscription')::int AS sync_workers,
+                  -- 18 split the limit on replication origins off max_replication_slots
+                  coalesce(current_setting('max_active_replication_origins', true),
+                           current_setting('max_replication_slots'))::int AS max_origins,
+                  (SELECT count(*) FROM pg_replication_origin)::int AS used_origins,
+                  -- 18 and later; NULL before
+                  current_setting('idle_replication_slot_timeout', true) AS idle_timeout)
 SELECT lvl || '|' || msg FROM (
   SELECT CASE WHEN ver >= 160000 THEN 'OK' ELSE 'ERROR' END AS lvl,
          'server version ' || current_setting('server_version') || ' (16 or later is required for origin = none)' AS msg FROM s
-  UNION ALL SELECT CASE WHEN wal_level = 'logical' THEN 'OK' ELSE 'ERROR' END,
-         'wal_level = ' || wal_level || ' (must be logical; changing it needs a restart)' FROM s
+  -- 19 raises the effective level to logical by itself when the first logical
+  -- slot is created, so wal_level = replica is enough there
+  UNION ALL SELECT CASE WHEN wal_level = 'logical' OR (ver >= 190000 AND wal_level = 'replica') THEN 'OK' ELSE 'ERROR' END,
+         'wal_level = ' || wal_level
+         || CASE WHEN ver >= 190000 AND wal_level = 'replica'
+                 THEN ' (enough on PostgreSQL 19 and later: the server switches to logical when the first slot is created)'
+                 WHEN ver >= 190000 THEN ' (must be logical or replica; changing it needs a restart)'
+                 ELSE ' (must be logical; changing it needs a restart)' END FROM s
   UNION ALL SELECT 'OK', 'role ' || current_user || CASE WHEN rolsuper THEN ' is a superuser'
               ELSE ' is not a superuser; checking what a non-superuser needs (docs/unprivileged.md)' END FROM me
   UNION ALL SELECT CASE WHEN can_create THEN 'OK' ELSE 'ERROR' END,
@@ -214,6 +275,16 @@ SELECT lvl || '|' || msg FROM (
          'WAL senders: ' || used_senders || ' of ' || max_senders || ' in use' FROM s
   UNION ALL SELECT CASE WHEN max_lrw - used_lrw >= 1 + sync_workers THEN 'OK' WHEN max_lrw - used_lrw >= 1 THEN 'WARN' ELSE 'ERROR' END,
          'logical replication workers: ' || used_lrw || ' of ' || max_lrw || ' in use (max_worker_processes = ' || max_workers || ')' FROM s
+  -- the catalog also lists origins that hold no state yet, so this can only warn
+  UNION ALL SELECT CASE WHEN max_origins - used_origins >= 1 + sync_workers THEN 'OK' ELSE 'WARN' END,
+         'replication origins: ' || used_origins || ' of ' || max_origins || ' exist ('
+         || CASE WHEN ver >= 180000 THEN 'max_active_replication_origins' ELSE 'max_replication_slots' END
+         || '; 1 needed, plus up to ' || sync_workers || ' during the initial copy)' FROM s
+  UNION ALL SELECT CASE WHEN idle_timeout = '0' THEN 'OK' ELSE 'WARN' END,
+         'idle_replication_slot_timeout = ' || idle_timeout
+         || CASE WHEN idle_timeout = '0' THEN ' (off)'
+                 ELSE ' (a peer that stays away longer than this loses its slot at the next checkpoint and has to be rebuilt)' END
+    FROM s WHERE idle_timeout IS NOT NULL
   UNION ALL SELECT CASE WHEN current_setting('default_transaction_isolation') = 'read committed' THEN 'OK' ELSE 'WARN' END,
          'default_transaction_isolation = ' || current_setting('default_transaction_isolation')
   UNION ALL SELECT CASE WHEN current_setting('max_slot_wal_keep_size') = '-1' THEN 'WARN' ELSE 'OK' END,
@@ -363,6 +434,10 @@ sub_conn() {
     printf '%s application_name=pgduet_sub' "$c"
 }
 
+# streaming = off is spelled out because its default differs by version (off up
+# to 17, parallel from 18). Off is the mode every measurement in docs/ was made
+# with: a transaction reaches the apply trigger only after it committed on the
+# peer. The other modes are not tested (docs/versions.md).
 create_subscription() {
     # $1 = node that subscribes, $2 = copy_data (true|false)
     local node="$1" copy="$2" peer
@@ -370,7 +445,7 @@ create_subscription() {
     q "$node" -v conn="$(sub_conn "$(peer_dsn_of "$peer")")" -v copy="$copy" <<'EOF' >/dev/null
 CREATE SUBSCRIPTION pgduet_sub CONNECTION :'conn'
     PUBLICATION pgduet_pub, pgduet_pub_meta
-    WITH (origin = none, copy_data = :copy);
+    WITH (origin = none, copy_data = :copy, streaming = off);
 EOF
 }
 
@@ -436,6 +511,7 @@ cmd_init() {
     [ "$all" = 1 ] || [ -n "$tables" ] || die "init: give --tables a,b,... or --all"
 
     info "checking both nodes"
+    check_versions
     local bad=0
     do_precheck a || bad=1
     do_precheck b || bad=1
@@ -456,6 +532,11 @@ cmd_init() {
         elif [ "$nb" -gt 0 ] && [ "$na" = 0 ]; then csrc=b; cdst=a
         else die "init --copy-schema: exactly one node must have user tables (A has $na, B has $nb)"; fi
         lsrc="$csrc"
+        # pg_dump output is written for its own version or newer servers; the
+        # PostgreSQL manual does not promise that an older server can load it
+        if [ "$(ver_of "$csrc")" -gt "$(ver_of "$cdst")" ]; then
+            die "init --copy-schema: node $csrc (PostgreSQL $(ver_of "$csrc")) has the tables and node $cdst runs the older PostgreSQL $(ver_of "$cdst"). A schema dump is not guaranteed to load into an older major version. Create the tables on node $cdst yourself and run init without --copy-schema. Nothing was changed"
+        fi
     fi
 
     local list="" t
@@ -530,7 +611,7 @@ EOF
         info "node $src has data: node $dst subscribes first and copies it"
         info "until init finishes, write ONLY to node $src"
         create_subscription "$dst" true
-        wait_tables_ready "$dst" "$sync_timeout" || die "initial copy did not finish within ${sync_timeout}s; it continues in the background. When 'pgduet status' shows no table in synchronisation, run on node $src: CREATE SUBSCRIPTION pgduet_sub ... WITH (origin = none, copy_data = false)"
+        wait_tables_ready "$dst" "$sync_timeout" || die "initial copy did not finish within ${sync_timeout}s; it continues in the background. When 'pgduet status' shows no table in synchronisation, run on node $src: CREATE SUBSCRIPTION pgduet_sub ... WITH (origin = none, copy_data = false, streaming = off)"
         local stray=0 n
         for t in $list; do
             n="$(q "$dst" -v t="$t" -v n="$(node_num "$dst")" <<'EOF'
@@ -586,6 +667,12 @@ SELECT line FROM s, LATERAL (VALUES
   (format('  conflicts   %s total, %s in the last 24 h %s', j#>>'{conflicts,total}', j#>>'{conflicts,last_24h}', j#>>'{conflicts,by_kind}')),
   (format('  tombstones  %s (oldest %s)', j#>>'{tombstones,count}', coalesce(j#>>'{tombstones,oldest}', '-')))
 ) AS v(line)
+UNION ALL
+-- PostgreSQL 18 and later count the conflicts the apply worker itself detects
+SELECT '  server      PostgreSQL conflict counters: ' || c
+FROM s, LATERAL (SELECT string_agg(substr(key, 7) || ' ' || value, ', ' ORDER BY key) AS c
+                 FROM jsonb_each_text(coalesce(j#>'{subscription,stats}', '{}'::jsonb)) WHERE key LIKE 'confl\_%') k
+WHERE c IS NOT NULL
 UNION ALL
 SELECT '  WARNING     ' || w FROM s, LATERAL jsonb_array_elements_text(j->'warnings') AS w;
 EOF

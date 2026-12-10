@@ -16,9 +16,12 @@ if [ "$PGDUET_MODE" != docker ]; then
     exit 0
 fi
 docker image inspect "$IMAGE" >/dev/null 2>&1 || { note "skipped: image $IMAGE is not present (this test does not pull)"; exit 0; }
+docker image inspect "$IMAGE_B" >/dev/null 2>&1 || { note "skipped: image $IMAGE_B is not present (this test does not pull)"; exit 0; }
 
 REPO="$(cd "$TEST_DIR/.." && pwd)"
 UA=pgduet-u-a; UB=pgduet-u-b; UNET=pgduet-u-net; UCLI=pgduet-u-cli
+# as in lib.sh: the CLI runs with the client programs of the newer node
+UC="$UA"; [ "$CC" = "$CB" ] && UC="$UB"
 u_cleanup() {
     docker rm -f -v "$UA" "$UB" "$UCLI" >/dev/null 2>&1
     docker network rm "$UNET" >/dev/null 2>&1
@@ -33,13 +36,13 @@ export SUPW DPW APW
 
 u_cleanup
 docker network create "$UNET" >/dev/null || { fail "create network $UNET"; exit 1; }
-for c in "$UA:55441" "$UB:55442"; do
-    port="${c#*:}"; c="${c%%:*}"
+for c in "$UA:55441:$IMAGE" "$UB:55442:$IMAGE_B"; do
+    img="${c#*:*:}"; port="${c#*:}"; port="${port%%:*}"; c="${c%%:*}"
     docker run -d --name "$c" --network "$UNET" --memory 1g --pull never \
         --user postgres --cap-drop ALL --security-opt no-new-privileges \
         -p "127.0.0.1:$port:5432" \
         -e POSTGRES_PASSWORD="$SUPW" -e POSTGRES_DB=app \
-        "$IMAGE" \
+        "$img" \
         -c wal_level=logical -c max_slot_wal_keep_size=1GB -c wal_retrieve_retry_interval=1s \
         >/dev/null || { fail "start $c"; exit 1; }
 done
@@ -75,8 +78,8 @@ cli_as() {
     local user="$1" pw="$2" peerpw="${3:-yes}" extra=""
     [ "$peerpw" = yes ] && extra=" password=$pw"
     export PGPASSWORD="$pw"
-    export PGDUET_PSQL="docker exec -i -e PGPASSWORD $UA psql"
-    export PGDUET_PG_DUMP="docker exec -i -e PGPASSWORD $UA pg_dump"
+    export PGDUET_PSQL="docker exec -i -e PGPASSWORD $UC psql"
+    export PGDUET_PG_DUMP="docker exec -i -e PGPASSWORD $UC pg_dump"
     export PGDUET_A_DSN="host=$UA port=5432 dbname=app user=$user"
     export PGDUET_B_DSN="host=$UB port=5432 dbname=app user=$user"
     export PGDUET_A_PEER_DSN="$PGDUET_A_DSN$extra"
@@ -218,7 +221,7 @@ out="$(docker run --rm --name "$UCLI" --network "$UNET" --pull never --memory 25
         --user postgres --cap-drop ALL --security-opt no-new-privileges \
         -v "$REPO:/pgduet:ro" \
         -e PGPASSWORD -e PGDUET_A_DSN -e PGDUET_B_DSN -e PGDUET_A_PEER_DSN -e PGDUET_B_PEER_DSN \
-        --entrypoint /pgduet/bin/pgduet "$IMAGE" verify --wait 30 2>&1)"; rc=$?
+        --entrypoint /pgduet/bin/pgduet "$CLIENT_IMAGE" verify --wait 30 2>&1)"; rc=$?
 eq "$rc" 0 "pgduet verify runs in a docker run --rm container as UID 999"
 has "$out" "OK     public.items" "and compares the tables"
 

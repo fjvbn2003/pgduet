@@ -10,6 +10,19 @@
 --
 -- See docs/design.md for why each piece exists.
 
+-- PostgreSQL 16 or later. Older servers have no "origin = none" for
+-- subscriptions, so a change applied from the peer would be sent back to it
+-- (docs/versions.md). Refuse before creating anything; the CLI runs this file in
+-- one transaction, and by hand it should be run with ON_ERROR_STOP.
+DO $$
+BEGIN
+    IF current_setting('server_version_num')::int < 160000 THEN
+        RAISE EXCEPTION 'pgduet: PostgreSQL % is not supported; version 16 or later is required', current_setting('server_version')
+            USING ERRCODE = 'feature_not_supported',
+                  HINT = 'Subscriptions have no "origin = none" before PostgreSQL 16, so the two nodes would send each other''s changes back. See docs/versions.md.';
+    END IF;
+END $$;
+
 CREATE SCHEMA IF NOT EXISTS pgduet;
 REVOKE ALL ON SCHEMA pgduet FROM PUBLIC;
 
@@ -751,11 +764,14 @@ DECLARE
     v_warn  text[] := '{}';
     v_keep  text := current_setting('max_slot_wal_keep_size');
     v_keepb bigint := pg_size_bytes(current_setting('max_slot_wal_keep_size'));
+    -- PostgreSQL 18 and later; NULL before
+    v_idle  text := current_setting('idle_replication_slot_timeout', true);
 BEGIN
     SELECT node_id INTO v_node FROM pgduet.node;
 
     SELECT jsonb_build_object(
                'name', s.subname, 'enabled', s.subenabled, 'origin', s.suborigin,
+               'streaming', CASE s.substream::text WHEN 'f' THEN 'off' WHEN 't' THEN 'on' WHEN 'p' THEN 'parallel' ELSE s.substream::text END,
                'worker_pid', st.pid, 'received_lsn', st.received_lsn, 'latest_end_lsn', st.latest_end_lsn,
                'last_msg_receipt_time', st.last_msg_receipt_time,
                'tables_not_ready', (SELECT count(*) FROM pg_subscription_rel r WHERE r.srsubid = s.oid AND r.srsubstate <> 'r'),
@@ -772,8 +788,16 @@ BEGIN
                'restart_lsn', restart_lsn, 'confirmed_flush_lsn', confirmed_flush_lsn,
                'retained_wal_bytes', pg_wal_lsn_diff(pg_current_wal_lsn(), restart_lsn),
                'lag_bytes', pg_wal_lsn_diff(pg_current_wal_lsn(), confirmed_flush_lsn))
+           -- Columns that newer versions added (inactive_since, invalidation_reason
+           -- and failover in 17). They are read from the row as jsonb, so the same
+           -- function body works where they do not exist; a key appears only when
+           -- the server has the column and it is set.
+           || jsonb_strip_nulls(jsonb_build_object(
+               'inactive_since', r.j->'inactive_since', 'invalidation_reason', r.j->'invalidation_reason',
+               'conflicting', r.j->'conflicting', 'failover', r.j->'failover'))
       INTO v_slot
-    FROM pg_replication_slots WHERE slot_name = 'pgduet_sub' AND database = current_database();
+    FROM pg_replication_slots sl, LATERAL (SELECT to_jsonb(sl) AS j) r
+    WHERE sl.slot_name = 'pgduet_sub' AND sl.database = current_database();
 
     SELECT jsonb_build_object(
                'state', state, 'sent_lsn', sent_lsn, 'replay_lsn', replay_lsn,
@@ -813,6 +837,9 @@ BEGIN
         IF (v_sub->>'tables_not_ready')::int > 0 THEN
             v_warn := v_warn || format('%s table(s) are still in initial synchronisation', v_sub->>'tables_not_ready');
         END IF;
+        IF v_sub->>'streaming' <> 'off' THEN
+            v_warn := v_warn || format('subscription pgduet_sub uses streaming = %s; pgduet is only tested with streaming = off (ALTER SUBSCRIPTION pgduet_sub SET (streaming = off))', v_sub->>'streaming');
+        END IF;
         IF coalesce((v_sub->'stats'->>'apply_error_count')::bigint, 0) > 0 THEN
             v_warn := v_warn || format('apply worker has failed %s time(s) since statistics were last reset (cumulative; a retry after a concurrent local insert also counts)', v_sub->'stats'->>'apply_error_count');
         END IF;
@@ -824,6 +851,9 @@ BEGIN
             -- a lost slot holds no WAL (restart_lsn is NULL): say so, not "holds  of WAL"
             v_warn := v_warn || format('replication slot is inactive and holds %s of WAL', coalesce(pg_size_pretty((v_slot->>'retained_wal_bytes')::numeric), 'no'));
         END IF;
+        IF v_slot->>'invalidation_reason' IS NOT NULL THEN
+            v_warn := v_warn || format('replication slot was invalidated (%s): the peer cannot continue from it and must be rebuilt', v_slot->>'invalidation_reason');
+        END IF;
         IF v_slot->>'wal_status' IN ('unreserved', 'lost') THEN
             v_warn := v_warn || format('replication slot wal_status is %s: the peer has fallen too far behind and must be rebuilt', v_slot->>'wal_status');
         END IF;
@@ -833,6 +863,9 @@ BEGIN
     END IF;
     IF v_keepb < 0 THEN
         v_warn := v_warn || 'max_slot_wal_keep_size is -1 (unlimited): while the peer is unreachable WAL accumulates until the disk is full'::text;
+    END IF;
+    IF v_idle IS NOT NULL AND v_idle <> '0' THEN
+        v_warn := v_warn || format('idle_replication_slot_timeout is %s: when the peer stays away longer than that, its slot is invalidated at the next checkpoint and the peer must be rebuilt', v_idle);
     END IF;
     IF (v_conf->>'last_24h')::bigint > 0 THEN
         v_warn := v_warn || format('%s conflict(s) resolved in the last 24 hours; each one means a write was discarded (see pgduet conflicts)', v_conf->>'last_24h');
@@ -845,6 +878,7 @@ BEGIN
         'node_id', v_node,
         'pgduet_version', pgduet.version(),
         'server_version', current_setting('server_version'),
+        'server_version_num', current_setting('server_version_num')::int,
         'database', current_database(),
         'now', clock_timestamp(),
         'managed_tables', (SELECT count(*) FROM pgduet.managed),
@@ -854,6 +888,10 @@ BEGIN
         'peer_heartbeat', v_hb,
         'conflicts', v_conf,
         'tombstones', v_tomb,
-        'settings', jsonb_build_object('max_slot_wal_keep_size', v_keep, 'wal_level', current_setting('wal_level')),
+        'settings', jsonb_build_object('max_slot_wal_keep_size', v_keep, 'wal_level', current_setting('wal_level'))
+                    -- effective_wal_level is 19 and later, idle_replication_slot_timeout 18 and later
+                    || jsonb_strip_nulls(jsonb_build_object(
+                           'effective_wal_level', current_setting('effective_wal_level', true),
+                           'idle_replication_slot_timeout', v_idle)),
         'warnings', to_jsonb(v_warn));
 END $fn$;

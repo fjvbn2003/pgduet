@@ -44,10 +44,14 @@ if [ "$ea" -gt 1 ] && [ "$eb" -gt 1 ]; then
 else
     fail "baseline: expected repeated apply errors, got A $ea, B $eb"
 fi
-if server_log b | grep -q 'duplicate key value violates unique constraint "p_pkey"'; then
-    pass "baseline: the server log shows the duplicate key error"
+# The same failure is worded differently by version: up to 17 the apply worker
+# reports the unique violation itself; from 18 it reports the conflict it
+# detected (conflict=insert_exists) and names the index in the detail line.
+if [ "$PG_B" -ge 18 ]; then dup='conflict=insert_exists'; else dup='duplicate key value violates unique constraint "p_pkey"'; fi
+if server_log b | grep -q "$dup"; then
+    pass "baseline: the server log shows the duplicate key error (PostgreSQL $PG_B: $dup)"
 else
-    fail "baseline: duplicate key error not found in the server log"
+    fail "baseline: duplicate key error not found in the server log (PostgreSQL $PG_B, looked for: $dup)"
 fi
 eq "$(sb "SELECT count(*) FROM p WHERE id = 101")" 0 "baseline: replication is stuck, the later innocent row never arrives on B"
 ne "$(sa "SELECT v FROM p WHERE id = 100")" "$(sb "SELECT v FROM p WHERE id = 100")" "baseline: key 100 differs between the nodes"
