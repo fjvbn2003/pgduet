@@ -20,7 +20,8 @@ catches up and every conflict is resolved the same way on both sides.
 > `pgduet.conflict_log` (with the full row), but nothing merges it back for
 > you. If that is not acceptable for your data, do not use pgduet.
 
-Status: experimental (0.1.0). Tested only with PostgreSQL 16, in Docker and on two
+Status: experimental (0.1.0). Tested with PostgreSQL 16 to 19 in Docker (see
+[PostgreSQL versions](docs/versions.md)), and with PostgreSQL 16 on two
 Rocky Linux 9 VMs on separate machines ([benchmarks](docs/benchmarks.md),
 [failure scenarios](docs/scenarios.md)). Released under the
 [MIT No Attribution](LICENSE) license: use it for anything, no credit required.
@@ -342,7 +343,7 @@ reason. CI runs the suite on every supported version and on four mixed pairs
 | t13 | rebuilding a node: node B loses its database, teardown drops the orphaned slot, init sets B up again from A |
 | t14 | PostgreSQL versions: what `status` and the precheck read on 17, 18 and 19, `wal_level = replica` on 19, `--copy-schema` between two versions, the refusal on 15 and why a row filter does not help there |
 
-Last full run (`RANDOM_RUNS=6 RANDOM_SECS=40 test/run.sh`): **205 checks
+Last full run (`RANDOM_RUNS=6 RANDOM_SECS=40 test/run.sh`): **318 checks
 passed, 0 failed**. The randomized test converged in every run: 6 runs of 40 s
 (seeds 1001 to 1006, 4 clients per node, 200 keys, about 60,000 to 90,000
 transactions per node per run) and 5 more runs of 40 s with more contention
