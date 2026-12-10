@@ -20,7 +20,8 @@ catches up and every conflict is resolved the same way on both sides.
 > `pgduet.conflict_log` (with the full row), but nothing merges it back for
 > you. If that is not acceptable for your data, do not use pgduet.
 
-Status: experimental (0.1.0). Tested only with PostgreSQL 16, in Docker and on two
+Status: experimental (0.1.0). Tested with PostgreSQL 16 to 19 in Docker (see
+[PostgreSQL versions](docs/versions.md)), and with PostgreSQL 16 on two
 Rocky Linux 9 VMs on separate machines ([benchmarks](docs/benchmarks.md),
 [failure scenarios](docs/scenarios.md)). Released under the
 [MIT No Attribution](LICENSE) license: use it for anything, no credit required.
@@ -59,7 +60,8 @@ Rocky Linux 9 VMs on separate machines ([benchmarks](docs/benchmarks.md),
 
 ## Quick start
 
-Requirements: PostgreSQL 16 or later on both nodes with `wal_level = logical`,
+Requirements: PostgreSQL 16 or later on both nodes
+([which versions](#postgresql-versions)) with `wal_level = logical`,
 a superuser for setup, network access from each node to the other, and `psql`
 (plus `pg_dump` for `--copy-schema`) where the CLI runs.
 
@@ -86,6 +88,28 @@ and workers, existing subscriptions) and refuses to touch anything if a check
 fails or a selected table has no primary key. Each managed table gets three
 columns, `pgduet_ts`, `pgduet_node` and `pgduet_born`, and four triggers
 ([design notes](docs/design.md)).
+
+## PostgreSQL versions
+
+| PostgreSQL | Status | Notes |
+|---|---|---|
+| 19 | supported | `wal_level = replica` is enough from this version on |
+| 18 | supported | pgduet pins `streaming = off` (the default became `parallel` in 18); `status` also shows the server's own conflict counters |
+| 17 | supported | `status` also shows since when a slot is idle and why it was invalidated |
+| 16 | supported | the oldest version that works: the first with `origin = none` |
+| two different versions, both 16 or later | limited | for the time an upgrade takes; `--copy-schema` only from the older node to the newer one, with the newer version's `psql` and `pg_dump` |
+| 15 and older | not supported | `init` refuses and changes nothing: without `origin = none` each node would send the other's changes back, and a publication row filter cannot replace it |
+
+Checked on 2026-12-10 in GitHub Actions with the official `postgres` images
+(15.20, 16.16, 17.12, 18.7, 19.0): 346 to 354 checks passed and none failed on
+each of 16, 17, 18 and 19, and 353 to 358 on each of four mixed pairs (16 with
+17, 17 with 18, 18 with 19, 16 with 19). On 15 the 23 checks of the refusal
+passed. The measurements on two VMs and the cost figures below are from 16
+only.
+
+[docs/versions.md](docs/versions.md) has the differences between the versions
+with their sources, the measurement on 15, the upgrade path and what was not
+measured.
 
 ## Conflict rules
 
@@ -181,8 +205,9 @@ seconds from wiping node B until both nodes were identical (s8).
   local row's birth: the peer drops the insert, so this node drops it too and
   logs it (`insert_dead`, `discarded_local`). The client saw the INSERT
   succeed (docs/design.md, 7.13).
-- Tested only with PostgreSQL 16, `READ COMMITTED`, on Linux containers and on
-  Rocky Linux 9 VMs.
+- Tested only with `READ COMMITTED`, on Linux containers (PostgreSQL 16 to 19)
+  and on Rocky Linux 9 VMs (PostgreSQL 16 only); see
+  [PostgreSQL versions](#postgresql-versions).
 
 ## Compared with other tools
 
@@ -285,13 +310,19 @@ Next to the containers:
   in every partition, and every scenario ended with both nodes identical.
 
 Not measured: larger data sets, fast-flushing disks, more than 2 vCPU, a
-network slower than one data center, PostgreSQL 17 or 18.
+network slower than one data center. The cost figures above are from
+PostgreSQL 16; on 17, 18 and 19 only the test suite has run
+([docs/versions.md](docs/versions.md)), no benchmark.
 
 ## Tests
 
 `test/run.sh` starts two `postgres:16` containers (it never pulls an image) and
 runs the scenarios below. Each scenario ends by comparing a content hash of
-every managed table on both nodes.
+every managed table on both nodes. `PGDUET_PG_VERSION=18 test/run.sh` uses
+`postgres:18` instead, and `PGDUET_PG_VERSION_B` gives node B a different
+version; a check that cannot hold on a version is reported as skipped with the
+reason. CI runs the suite on every supported version and on four mixed pairs
+([docs/versions.md](docs/versions.md)).
 
 | Test | Scenario |
 |---|---|
@@ -310,8 +341,9 @@ every managed table on both nodes.
 | t10 | refused and detected cases: key change, TRUNCATE, forged versions, privileges, unique and foreign-key conflicts |
 | t11 | CLI: status, conflicts, injection attempts, ddl on one node only, upgrade, teardown |
 | t13 | rebuilding a node: node B loses its database, teardown drops the orphaned slot, init sets B up again from A |
+| t14 | PostgreSQL versions: what `status` and the precheck read on 17, 18 and 19, `wal_level = replica` on 19, `--copy-schema` between two versions, the refusal on 15 and why a row filter does not help there |
 
-Last full run (`RANDOM_RUNS=6 RANDOM_SECS=40 test/run.sh`): **205 checks
+Last full run (`RANDOM_RUNS=6 RANDOM_SECS=40 test/run.sh`): **318 checks
 passed, 0 failed**. The randomized test converged in every run: 6 runs of 40 s
 (seeds 1001 to 1006, 4 clients per node, 200 keys, about 60,000 to 90,000
 transactions per node per run) and 5 more runs of 40 s with more contention

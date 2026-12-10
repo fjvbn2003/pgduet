@@ -206,3 +206,8 @@ partition made by the role itself, `status`, `conflicts`, `ddl`, `verify` from a
 
 A separate experiment on 16.16 confirmed the four error messages quoted in
 section 2 and that a non-superuser cannot set `session_replication_role`.
+
+t12 also passes unchanged on PostgreSQL 17.12, 18.7 and 19.0 and with the two
+nodes on different major versions ([versions.md](versions.md), section 6). A
+non-superuser setup is not possible before 16: `pg_create_subscription` and
+`password_required` were added in that version.

@@ -6,7 +6,7 @@ named here live in `test/`.
 
 ## 1. Goal and non-goals
 
-Two PostgreSQL servers (16 or later) both accept writes to the same tables.
+Two PostgreSQL servers (16 or later, see [versions.md](versions.md)) both accept writes to the same tables.
 After every network partition and every burst of concurrent writes, the two
 nodes must end up holding **exactly the same rows**, and replication must not
 stop on an ordinary conflict.
@@ -29,7 +29,7 @@ PostgreSQL services that allow logical replication but not custom extensions
 |---|---|---|
 | `pgduet_pub` | each node | publishes the managed tables; `publish = 'insert, update, delete'` (no TRUNCATE) |
 | `pgduet_pub_meta` | each node | publishes `pgduet.tombstone` and `pgduet.heartbeat (node, seq, ts)`, inserts only |
-| `pgduet_sub` | each node | subscribes to the other node's two publications with `origin = none`, so changes that arrived from the peer are never sent back. Its connection string is the peer DSN plus `connect_timeout=10` and TCP keepalives unless the DSN sets them: without them a reconnect attempt during the peer's reboot waited about three minutes for the kernel's TCP timeout |
+| `pgduet_sub` | each node | subscribes to the other node's two publications with `origin = none`, so changes that arrived from the peer are never sent back, and with `streaming = off` spelled out (its default differs by version, [versions.md](versions.md)). Its connection string is the peer DSN plus `connect_timeout=10` and TCP keepalives unless the DSN sets them: without them a reconnect attempt during the peer's reboot waited about three minutes for the kernel's TCP timeout |
 | `pgduet_ts`, `pgduet_node`, `pgduet_born` | each managed table | the row's version and the birth time of its incarnation |
 | `zzz_pgduet_local` | each managed table | BEFORE INSERT/UPDATE/DELETE, fires for local writes only |
 | `zzz_pgduet_apply` | each managed table | BEFORE INSERT/UPDATE/DELETE, `ENABLE REPLICA`, fires only in the apply worker |
@@ -214,4 +214,5 @@ With data on both sides `init` refuses unless `--assume-synced` is given.
 - A node whose clock runs behind loses concurrent conflicts; keep NTP running.
 - DDL goes through `pgduet ddl` only; a failure on the second node leaves the
   schemas different until fixed by hand.
-- Only tested with `READ COMMITTED` and PostgreSQL 16.
+- Only tested with `READ COMMITTED`. PostgreSQL 16 to 19 in containers; the
+  two-VM scenarios on 16 only ([versions.md](versions.md)).

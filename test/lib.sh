@@ -6,7 +6,20 @@ PGDUET="$TEST_DIR/../bin/pgduet"
 CA=pgduet-a
 CB=pgduet-b
 NET=pgduet-net
-IMAGE="${PGDUET_TEST_IMAGE:-postgres:16}"
+# PostgreSQL version of the two containers (docker mode):
+#   PGDUET_PG_VERSION     major version of both nodes (default 16), e.g. 17
+#   PGDUET_PG_VERSION_B   major version of node B when it differs from node A
+#                         (a pair in the middle of an upgrade)
+#   PGDUET_TEST_IMAGE, PGDUET_TEST_IMAGE_B   full image names instead
+# Nothing is pulled: the images must be present (docs/versions.md).
+PGV_A="${PGDUET_PG_VERSION:-16}"
+PGV_B="${PGDUET_PG_VERSION_B:-$PGV_A}"
+IMAGE="${PGDUET_TEST_IMAGE:-postgres:$PGV_A}"
+if [ -n "${PGDUET_TEST_IMAGE_B:-}" ]; then IMAGE_B="$PGDUET_TEST_IMAGE_B"
+elif [ -n "${PGDUET_PG_VERSION_B:-}" ]; then IMAGE_B="postgres:$PGV_B"
+else IMAGE_B="$IMAGE"; fi
+# Oldest major version pgduet supports (bin/pgduet, PGDUET_MIN_PG).
+PG_SUPPORTED_MIN=16
 DB="${PGDUET_TEST_DB:-app}"
 RESULTS="${PGDUET_TEST_RESULTS:-$TEST_DIR/.results}"
 
@@ -36,8 +49,22 @@ if [ "$PGDUET_MODE" = docker ]; then
         PGPASSWORD="$(docker exec "$CA" printenv POSTGRES_PASSWORD)"
         export PGPASSWORD
     fi
-    export PGDUET_PSQL="docker exec -i -e PGPASSWORD $CA psql"
-    export PGDUET_PG_DUMP="docker exec -i -e PGPASSWORD $CA pg_dump"
+    # Major version of each node, from the client programs in its container
+    # (no connection needed, so it works while a server is still starting).
+    # run.sh exports the result; a test run on its own detects it here.
+    _major_of() { docker exec "$1" psql -V 2>/dev/null | sed -E 's/^[^0-9]*([0-9]+).*/\1/'; }
+    detect_majors() {
+        PG_A="$(_major_of "$CA")"; PG_B="$(_major_of "$CB")"
+        export PGDUET_TEST_MAJOR_A="$PG_A" PGDUET_TEST_MAJOR_B="$PG_B"
+    }
+    PG_A="${PGDUET_TEST_MAJOR_A:-}"; PG_B="${PGDUET_TEST_MAJOR_B:-}"
+    if [ -z "$PG_A" ] || [ -z "$PG_B" ]; then detect_majors; fi
+    # The CLI uses the client programs of the NEWER node: psql and pg_dump work
+    # against older servers, and pg_dump refuses a server newer than itself.
+    CC="$CA"; CLIENT_IMAGE="$IMAGE"
+    if [ "${PG_B:-0}" -gt "${PG_A:-0}" ]; then CC="$CB"; CLIENT_IMAGE="$IMAGE_B"; fi
+    export PGDUET_PSQL="docker exec -i -e PGPASSWORD $CC psql"
+    export PGDUET_PG_DUMP="docker exec -i -e PGPASSWORD $CC pg_dump"
     HA="$CA"; HB="$CB"; PA="$CA"; PB="$CB"; PORT=5432; PGU=postgres
 else
     : "${PGDUET_TEST_A_HOST:?PGDUET_MODE=dsn needs PGDUET_TEST_A_HOST}"
@@ -76,6 +103,21 @@ else
     sa() { psql "host=$HA port=$PORT dbname=$DB user=$PGU" -X -qAt -v ON_ERROR_STOP=1 -c "$1"; }
     sb() { psql "host=$HB port=$PORT dbname=$DB user=$PGU" -X -qAt -v ON_ERROR_STOP=1 -c "$1"; }
 fi
+
+if [ "$PGDUET_MODE" = dsn ]; then
+    detect_majors() {
+        PG_A="$(( $(sa "SHOW server_version_num") / 10000 ))"; PG_B="$(( $(sb "SHOW server_version_num") / 10000 ))"
+        export PGDUET_TEST_MAJOR_A="$PG_A" PGDUET_TEST_MAJOR_B="$PG_B"
+    }
+    PG_A="${PGDUET_TEST_MAJOR_A:-}"; PG_B="${PGDUET_TEST_MAJOR_B:-}"
+    if [ -z "$PG_A" ] || [ -z "$PG_B" ]; then detect_majors; fi
+fi
+# pg_min / pg_max: the lower / higher major version of the two nodes
+pg_min() { if [ "${PG_A:-0}" -le "${PG_B:-0}" ]; then printf '%s' "${PG_A:-0}"; else printf '%s' "${PG_B:-0}"; fi; }
+pg_max() { if [ "${PG_A:-0}" -ge "${PG_B:-0}" ]; then printf '%s' "${PG_A:-0}"; else printf '%s' "${PG_B:-0}"; fi; }
+# pg_ge N: both nodes run major version N or later
+pg_ge() { [ "$(pg_min)" -ge "$1" ]; }
+pg_mixed() { [ "${PG_A:-0}" != "${PG_B:-0}" ]; }
 
 # pgb a|b [pgbench options...]: pgbench against node A / B and database $DB.
 # Script files (-f) must come from put_script so that they exist where pgbench runs.
@@ -185,6 +227,9 @@ T_FAILS=0
 pass() { printf '  PASS  %s\n' "$1"; printf 'PASS\t%s\t%s\n' "$T_NAME" "$1" >> "$RESULTS"; }
 fail() { printf '  FAIL  %s\n' "$1"; printf 'FAIL\t%s\t%s\n' "$T_NAME" "$1" >> "$RESULTS"; T_FAILS=$((T_FAILS + 1)); }
 note() { printf '  ....  %s\n' "$1"; }
+# skip DESCRIPTION REASON: a check that cannot hold on the PostgreSQL version
+# under test. It is recorded with its reason, never dropped silently.
+skip() { printf '  SKIP  %s -- %s\n' "$1" "$2"; printf 'SKIP\t%s\t%s\t%s\n' "$T_NAME" "$1" "$2" >> "$RESULTS"; }
 
 eq() {  # eq ACTUAL EXPECTED DESCRIPTION
     if [ "$1" = "$2" ]; then pass "$3"; else fail "$3 (expected [$2], got [$1])"; fi
