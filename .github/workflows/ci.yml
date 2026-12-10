@@ -1,0 +1,94 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# The workflow only reads the repository. No secrets are used.
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: List shell scripts
+        run: |
+          # every *.sh plus the CLI, which has no extension
+          { git ls-files '*.sh'; echo bin/pgduet; } | sort -u > "$RUNNER_TEMP/scripts"
+          cat "$RUNNER_TEMP/scripts"
+
+      - name: Syntax (bash -n)
+        run: |
+          rc=0
+          while IFS= read -r f; do
+            bash -n "$f" || { echo "::error file=$f::bash -n failed"; rc=1; }
+          done < "$RUNNER_TEMP/scripts"
+          exit $rc
+
+      - name: shellcheck
+        run: |
+          shellcheck --version
+          # test/lib.sh is sourced and has no shebang, hence --shell=bash.
+          # Only error-level findings fail the job; the existing code has
+          # warnings and notes that are printed below for information.
+          xargs -a "$RUNNER_TEMP/scripts" shellcheck --shell=bash --severity=error
+          echo "--- warnings and notes (do not fail the job) ---"
+          xargs -a "$RUNNER_TEMP/scripts" shellcheck --shell=bash --severity=style --format=gcc || true
+
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Pull the PostgreSQL image
+        # test/run.sh never pulls (--pull never), so the image must be present.
+        run: |
+          docker version --format 'docker {{.Server.Version}}'
+          docker pull postgres:16
+          docker image inspect postgres:16 --format '{{.Id}} {{index .RepoDigests 0}}'
+
+      - name: Run the tests (Docker mode)
+        # KEEP=1 leaves the two containers running so that their server logs
+        # can be collected when a test fails.
+        env:
+          KEEP: "1"
+        run: |
+          mkdir -p "$RUNNER_TEMP/logs"
+          test/run.sh 2>&1 | tee "$RUNNER_TEMP/logs/run.log"
+
+      - name: Collect logs
+        if: failure() || cancelled()
+        run: |
+          mkdir -p "$RUNNER_TEMP/logs"
+          cp test/.results "$RUNNER_TEMP/logs/results.tsv" 2>/dev/null || true
+          docker ps -a > "$RUNNER_TEMP/logs/docker-ps.txt" 2>&1 || true
+          for c in pgduet-a pgduet-b; do
+            docker logs "$c" > "$RUNNER_TEMP/logs/$c.log" 2>&1 || true
+          done
+
+      - name: Upload logs
+        if: failure() || cancelled()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-logs
+          path: ${{ runner.temp }}/logs
+          if-no-files-found: warn
+          retention-days: 14

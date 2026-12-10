@@ -1,5 +1,7 @@
 # pgduet
 
+[![CI](https://github.com/fjvbn2003/pgduet/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/fjvbn2003/pgduet/actions/workflows/ci.yml)
+
 Two-node active-active PostgreSQL on built-in logical replication, written in
 plain SQL (PL/pgSQL) and bash. No extension, no daemon.
 

@@ -1,5 +1,7 @@
 # pgduet
 
+[![CI](https://github.com/fjvbn2003/pgduet/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/fjvbn2003/pgduet/actions/workflows/ci.yml)
+
 pgduet 는 PostgreSQL 에 기본으로 들어 있는 논리 복제 위에서 두 대의 서버가 동시에 쓰기를 받도록(active-active) 만드는 도구입니다. 순수 SQL(PL/pgSQL)과 bash 로만 작성되어 있으며, 확장도 상주 프로그램도 필요하지 않습니다.
 
 Pacemaker, Patroni, etcd, 감시(witness) 노드, 펜싱, 정족수 가운데 어느 것도 쓰지 않습니다. 주 서버를 뽑는 과정도, 장애 조치(failover)도 없습니다. 두 노드는 언제나 쓰기를 받으며, 상대 노드나 둘 사이의 연결이 끊겨도 각자 읽기와 쓰기를 계속 처리합니다. 다시 연결되면 복제가 밀린 변경을 따라잡고, 충돌은 양쪽에서 같은 규칙으로 해소됩니다.
