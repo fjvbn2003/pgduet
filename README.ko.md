@@ -268,3 +268,16 @@ pgduet 은 데이터베이스 슈퍼유저 없이, 그리고 호스트와 컨테
 ## 기여
 
 [CONTRIBUTING.md](CONTRIBUTING.md) 를 보십시오.
+
+## 관련 프로젝트
+
+듀엣 시리즈는 Podman 이나 Docker 만 있는 온프레미스 서버 두 대를 위한 도구 모음이고,
+서비스마다 작은 도구가 하나씩 있습니다. 세 번째 노드, 공유 스토리지, Kubernetes 가 필요
+없으며, 자동으로 절체되는 것은 없습니다.
+
+| 도구 | 서비스 | 두 노드의 동작 방식 |
+|:---|:---|:---|
+| **pgduet** (이 저장소) | PostgreSQL 16 | 두 노드가 모두 쓰기를 받고, 논리 복제로 서로를 따라갑니다 |
+| [mariaduet](https://github.com/fjvbn2003/mariaduet) | MariaDB 11.8 | 두 노드가 모두 쓰기를 받고, GTID 복제로 서로를 따라갑니다 |
+| [weedduet](https://github.com/fjvbn2003/weedduet) | SeaweedFS 3.85 | 독립된 클러스터 둘을 `filer.sync` 로 잇습니다 |
+| [valkeyduet](https://github.com/fjvbn2003/valkeyduet) | Valkey 9.2 | primary 하나와 replica 하나를 두고, 전환·승격·재합류를 손으로 합니다 |

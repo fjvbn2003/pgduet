@@ -425,3 +425,16 @@ replicated.
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Related
+
+The duet series: one small tool per service, for two on-prem servers that have only
+Podman or Docker. No third node, no shared storage, no Kubernetes, and nothing fails
+over by itself.
+
+| Tool | Service | How the two nodes work |
+|:---|:---|:---|
+| **pgduet** (this repository) | PostgreSQL 16 | Both nodes writable, two-way logical replication |
+| [mariaduet](https://github.com/fjvbn2003/mariaduet) | MariaDB 11.8 | Both nodes writable, two-way GTID replication |
+| [weedduet](https://github.com/fjvbn2003/weedduet) | SeaweedFS 3.85 | Two independent clusters joined by `filer.sync` |
+| [valkeyduet](https://github.com/fjvbn2003/valkeyduet) | Valkey 9.2 | One primary and one replica; switch, promote and rejoin by hand |
