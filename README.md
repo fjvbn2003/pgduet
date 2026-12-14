@@ -2,16 +2,12 @@
 
 [![CI](https://github.com/fjvbn2003/pgduet/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/fjvbn2003/pgduet/actions/workflows/ci.yml)
 
-Two-node active-active PostgreSQL on built-in logical replication, written in
-plain SQL (PL/pgSQL) and bash. No extension, no daemon.
+[한국어](README.ko.md) · [Quick start](#quick-start) · [Monitoring and recovery](docs/operations.md) · [Network partition lab](https://github.com/fjvbn2003/duet-lab) · [Two-VM trial](test/results/operations.md)
 
-No Pacemaker, no Patroni, no etcd, no witness node, no fencing, no quorum.
-There is no leader to elect and no failover to run: both nodes are always
-writable, and each one keeps serving reads and writes on its own while the
-other node or the link between them is down. When they reconnect, replication
-catches up and every conflict is resolved the same way on both sides.
-
-[한국어 문서](README.ko.md) · [Design notes](docs/design.md)
+**Keep two PostgreSQL sites writable through a network outage.** pgduet
+sets up bidirectional logical replication, resolves competing changes a row
+at a time, and keeps the losing rows for review. It runs on PostgreSQL 16+
+with Bash and SQL, without an extension or a separate daemon.
 
 > **Read this first.** Two nodes cannot form a quorum. While the nodes cannot
 > reach each other, both keep accepting writes. If both sides change the
@@ -80,7 +76,7 @@ bin/pgduet status
 bin/pgduet verify --wait 60
 bin/pgduet ddl "ALTER TABLE orders ADD COLUMN note text"
 bin/pgduet conflicts --since '1 day'
-bin/pgduet purge --tombstones '7 days'      # tombstones must outlive the longest partition
+bin/pgduet purge --dry-run --tombstones '7 days'
 ```
 
 `init` checks both nodes first (version, `wal_level`, privileges, free slots
@@ -88,6 +84,23 @@ and workers, existing subscriptions) and refuses to touch anything if a check
 fails or a selected table has no primary key. Each managed table gets three
 columns, `pgduet_ts`, `pgduet_node` and `pgduet_born`, and four triggers
 ([design notes](docs/design.md)).
+
+## Monitor an existing pair
+
+Use `check` for periodic, read-only monitoring of WAL lag, slot health and subscription workers.
+`status` attempts a real test write by default.
+
+```sh
+bin/pgduet check --json
+bin/pgduet check --prometheus --max-lag-bytes 16777216
+```
+
+A healthy check exits 0. A degraded check exits 1. The threshold above is an example.
+Use `purge --dry-run` to preview retention counts. Keep tombstones longer than the longest plausible outage and catch-up combined.
+
+See the [operations guide](docs/operations.md) for metrics and recovery steps.
+To try a partition on a disposable pair, run
+`./duet-lab run postgres --report replay.html` in [Duet Lab](https://github.com/fjvbn2003/duet-lab).
 
 ## PostgreSQL versions
 

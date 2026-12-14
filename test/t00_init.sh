@@ -26,8 +26,7 @@ both "SELECT count(*) FROM acct" 1000 "the 1000 existing rows were copied to B"
 both "SELECT count(*) FROM acct WHERE pgduet_node = 0" 1000 "pre-existing rows carry the base version (node 0)"
 eq "$(sa "SELECT suborigin FROM pg_subscription WHERE subname = 'pgduet_sub'")" none "subscription on A uses origin = none"
 eq "$(sb "SELECT suborigin FROM pg_subscription WHERE subname = 'pgduet_sub'")" none "subscription on B uses origin = none"
-# a peer that vanishes mid-connect (machine reboot) must not stall replication
-# for the kernel's TCP timeout (docs/scenarios.md, s2)
+# Confirm the defaults, which do not impose a hard deadline on a worker (s2).
 both "SELECT subconninfo ~ 'connect_timeout=' AND subconninfo ~ 'keepalives_idle=' FROM pg_subscription WHERE subname = 'pgduet_sub'" t "subscriptions connect with a timeout and TCP keepalives"
 eq "$(sa "SELECT count(*) FROM pg_publication_tables WHERE pubname = 'pgduet_pub' AND tablename = 'nopk'")" 0 "the table without a key is not published"
 

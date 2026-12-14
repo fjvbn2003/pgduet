@@ -31,6 +31,10 @@ Commands
                 --copy-schema      copy the schema from the node that has it (pg_dump -s)
                 --assume-synced    both nodes already hold identical data; copy nothing
                 --sync-timeout S   seconds to wait for the initial copy (default 3600)
+  check       read-only replication health, exit 1 on degradation
+                --json | --prometheus
+                --max-lag-bytes N  fail above this WAL lag in either direction
+                --timeout S        connection and statement timeout (default 5)
   status      replication state, lag, retained WAL, conflicts, tombstones
                 --json             machine-readable
                 --no-probe         do not send a heartbeat first
@@ -49,6 +53,7 @@ Commands
                 TABLE
   purge       delete tombstones (and conflict log rows) past their retention
                 --tombstones INTERVAL (default '7 days')  --conflicts INTERVAL (default '30 days')
+                --dry-run          count eligible rows without writing or waiting
                 --force            purge even if replication is not caught up
   upgrade     reinstall the SQL objects and regenerate the per-table triggers
   teardown    stop replication and remove triggers
@@ -162,9 +167,11 @@ check_versions() {
 # ------------------------------------------------------------ validation ----
 valid_table() {
     # unquoted identifiers only: letters, digits, underscore, dollar
-    printf '%s' "$1" | grep -Eq '^[A-Za-z_][A-Za-z0-9_$]{0,62}(\.[A-Za-z_][A-Za-z0-9_$]{0,62})?$'
+    # Match the entire argument, including any embedded newline.
+    local pattern='^[A-Za-z_][A-Za-z0-9_$]{0,62}(\.[A-Za-z_][A-Za-z0-9_$]{0,62})?$'
+    [[ $1 =~ $pattern ]]
 }
-valid_uint() { printf '%s' "$1" | grep -Eq '^[0-9]{1,9}$'; }
+valid_uint() { [[ $1 =~ ^[0-9]{1,9}$ ]]; }
 
 qualify() { case "$1" in *.*) printf '%s' "$1" ;; *) printf 'public.%s' "$1" ;; esac; }
 
@@ -187,7 +194,7 @@ dsn_has_password() {
     case "$1" in
         postgres://*:*@*|postgresql://*:*@*) printf t; return ;;
     esac
-    if printf '%s' "$1" | grep -Eq "(^|[[:space:]])password[[:space:]]*=[[:space:]]*('[^']+'|[^[:space:]']+)"; then
+    if grep -Eq "(^|[[:space:]])password[[:space:]]*=[[:space:]]*('[^']+'|[^[:space:]']+)" <<< "$1"; then
         printf t
     else
         printf f
@@ -422,14 +429,12 @@ EOF
 }
 
 # The subscription's connection string: the peer's DSN, plus a connect timeout
-# and TCP keepalives unless the DSN sets them. Without them an apply worker that
-# tries to connect while the peer machine is rebooting waits for the kernel's TCP
-# timeout (about three minutes on two VMs) and replication waits with it
-# (docs/scenarios.md, s2).
+# and TCP keepalives unless the DSN sets them. A worker establishing the
+# connection can still wait on the kernel for longer (docs/scenarios.md, s2).
 sub_conn() {
     local c="$1" kv
     for kv in connect_timeout=10 keepalives_idle=30 keepalives_interval=10 keepalives_count=3; do
-        printf '%s' "$c" | grep -Eq "(^|[[:space:]])${kv%%=*}[[:space:]]*=" || c="$c $kv"
+        grep -Eq "(^|[[:space:]])${kv%%=*}[[:space:]]*=" <<< "$c" || c="$c $kv"
     done
     printf '%s application_name=pgduet_sub' "$c"
 }
@@ -678,6 +683,142 @@ SELECT '  WARNING     ' || w FROM s, LATERAL jsonb_array_elements_text(j->'warni
 EOF
 }
 
+# A scrape reads only catalogs and the one-row identity. In particular, do not
+# count the (possibly very large) conflict log or send a heartbeat here.
+check_node() {
+    PGCONNECT_TIMEOUT="$timeout" q "$1" -w -v timeout="${timeout}s" -v expected="$(node_num "$1")" 2>/dev/null <<'SQL'
+SET statement_timeout TO :'timeout';
+BEGIN READ ONLY;
+WITH expected(pubname, rel) AS (
+    SELECT 'pgduet_pub'::name, rel::oid FROM pgduet.managed
+    UNION ALL VALUES ('pgduet_pub_meta'::name, 'pgduet.tombstone'::regclass::oid),
+                     ('pgduet_pub_meta'::name, 'pgduet.heartbeat'::regclass::oid)
+), publications AS (
+    SELECT * FROM pg_publication WHERE pubname IN ('pgduet_pub', 'pgduet_pub_meta')
+), published AS (
+    SELECT p.pubname, r.prrelid AS rel, r.prqual IS NULL AND
+           (r.prattrs IS NULL OR r.prrelid = 'pgduet.heartbeat'::regclass) AS unrestricted
+    FROM publications p JOIN pg_publication_rel r ON r.prpubid = p.oid
+)
+SELECT CASE WHEN (SELECT node_id FROM pgduet.node) = :'expected'::int THEN 1 ELSE 0 END,
+       CASE WHEN s.subenabled AND s.suborigin = 'none' AND s.substream = 'f'
+                  AND s.subslotname = 'pgduet_sub'
+                  AND cardinality(s.subpublications) = 2
+                  AND s.subpublications @> ARRAY['pgduet_pub','pgduet_pub_meta']::text[]
+                  AND EXISTS (SELECT FROM pg_stat_subscription w WHERE w.subid = s.oid
+                              AND w.relid IS NULL AND w.leader_pid IS NULL AND w.pid IS NOT NULL)
+                  AND NOT EXISTS (SELECT FROM pg_subscription_rel r WHERE r.srsubid = s.oid
+                                  AND r.srsubstate <> 'r')
+                  AND NOT EXISTS (SELECT rel FROM expected EXCEPT
+                                  SELECT srrelid FROM pg_subscription_rel WHERE srsubid = s.oid)
+                  THEN 1 ELSE 0 END,
+       CASE WHEN (SELECT count(*) FROM publications
+                  WHERE pubinsert AND NOT pubtruncate AND NOT puballtables
+                    AND pubupdate = (pubname = 'pgduet_pub') AND pubdelete = (pubname = 'pgduet_pub')) = 2
+                  AND NOT EXISTS (SELECT FROM pg_publication_namespace n JOIN publications p ON p.oid = n.pnpubid)
+                  AND NOT EXISTS (SELECT FROM expected e FULL JOIN published p USING (pubname, rel)
+                                  WHERE e.rel IS NULL OR p.rel IS NULL OR NOT p.unrestricted)
+                  THEN 1 ELSE 0 END,
+       CASE WHEN NOT EXISTS (
+           SELECT FROM pgduet.managed m
+           WHERE (SELECT count(*) FROM pg_trigger t WHERE t.tgrelid = m.rel AND
+              ((t.tgname = 'zzz_pgduet_apply' AND t.tgenabled = 'R') OR
+               (t.tgname IN ('zzz_pgduet_local','zzz_pgduet_born_check','pgduet_no_truncate') AND t.tgenabled = 'O'))) <> 4
+       ) THEN 1 ELSE 0 END,
+       CASE WHEN sl.active AND sl.plugin = 'pgoutput' AND sl.wal_status IN ('reserved','extended')
+                  AND sl.restart_lsn IS NOT NULL AND sl.confirmed_flush_lsn IS NOT NULL
+                  THEN 1 ELSE 0 END,
+       COALESCE(GREATEST(pg_wal_lsn_diff(pg_current_wal_lsn(), sl.confirmed_flush_lsn), 0)::bigint, 0),
+       COALESCE(GREATEST(pg_wal_lsn_diff(pg_current_wal_lsn(), sl.restart_lsn), 0)::bigint, 0)
+FROM pg_database d
+LEFT JOIN pg_subscription s ON s.subdbid = d.oid AND s.subname = 'pgduet_sub'
+LEFT JOIN pg_replication_slots sl ON sl.datoid = d.oid AND sl.slot_name = 'pgduet_sub'
+WHERE d.datname = current_database();
+COMMIT;
+SQL
+}
+
+gauge() {
+    printf '# HELP %s %s\n# TYPE %s gauge\n' "$1" "$2" "$1"
+}
+
+cmd_check() {
+    local fmt=text timeout=5 max_lag="" reasons="" a=false b=false node row identity sub publication triggers slot lag retained
+    local max=0 held=0 complete=true healthy=true rc=0 metrics='{}' reason
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --json|--prometheus)
+                [ "$fmt" = text ] || die "check: choose one output format"
+                fmt="${1#--}"; shift ;;
+            --timeout)
+                [[ ${2:-} =~ ^[1-9][0-9]{0,2}$ ]] || die "check: --timeout needs 1 to 999 seconds"
+                timeout="$2"; shift 2 ;;
+            --max-lag-bytes)
+                [[ ${2:-} =~ ^(0|[1-9][0-9]{0,17})$ ]] || die "check: --max-lag-bytes needs a nonnegative integer"
+                max_lag="$2"; shift 2 ;;
+            *) die "check: unknown option $1" ;;
+        esac
+    done
+
+    for node in a b; do
+        if [ -z "$(dsn_of "$node")" ]; then
+            reasons="$reasons ${node}_unconfigured"
+            complete=false
+            continue
+        fi
+        if ! row="$(check_node "$node")" || ! [[ $row =~ ^([01]\|){5}[0-9]+\|[0-9]+$ ]]; then
+            reasons="$reasons ${node}_unavailable"
+            complete=false
+            continue
+        fi
+        if [ "$node" = a ]; then a=true; else b=true; fi
+        IFS='|' read -r identity sub publication triggers slot lag retained <<< "$row"
+        [ "$identity" = 1 ] || reasons="$reasons ${node}_node_identity"
+        [ "$sub" = 1 ] || reasons="$reasons ${node}_subscription"
+        [ "$publication" = 1 ] || reasons="$reasons ${node}_publication"
+        [ "$triggers" = 1 ] || reasons="$reasons ${node}_triggers"
+        if [ "$slot" != 1 ]; then
+            reasons="$reasons ${node}_slot"
+            complete=false
+        fi
+        if [ "$lag" -gt "$max" ]; then max="$lag"; fi
+        if [ "$retained" -gt "$held" ]; then held="$retained"; fi
+    done
+    if [ "$complete" = true ]; then
+        metrics="{\"lag_bytes\":$max,\"retained_wal_bytes\":$held}"
+        if [ -n "$max_lag" ] && [ "$max" -gt "$max_lag" ]; then reasons="$reasons lag_exceeded"; fi
+    fi
+    if [ -n "$reasons" ]; then healthy=false; rc=1; fi
+    # Reasons are fixed identifiers. Connection strings and server messages
+    # must never become metric labels or appear in monitoring output.
+    case "$fmt" in
+        json)
+            local faults="" comma=""
+            for reason in $reasons; do faults="$faults$comma\"$reason\""; comma=,; done
+            printf '{"schema":1,"tool":"pgduet","healthy":%s,"nodes":{"a":%s,"b":%s},"reasons":[%s],"metrics":%s}\n' \
+                "$healthy" "$a" "$b" "$faults" "$metrics" ;;
+        prometheus)
+            gauge duet_healthy 'Whether both probes passed all configured replication checks.'
+            printf 'duet_healthy{tool="pgduet"} %s\n' "$((1-rc))"
+            gauge duet_node_up 'Whether the node answered the read-only probe.'
+            for node in a b; do
+                printf 'duet_node_up{tool="pgduet",node="%s"} %s\n' "$node" "$(if [ "${!node}" = true ]; then echo 1; else echo 0; fi)"
+            done
+            if [ -n "$reasons" ]; then gauge duet_fault 'An active fault reported by the replication check.'; fi
+            for reason in $reasons; do printf 'duet_fault{tool="pgduet",reason="%s"} 1\n' "$reason"; done
+            if [ "$complete" = true ]; then
+                gauge duet_pgduet_lag_bytes 'Largest distance from current WAL to confirmed flush across the two slots in bytes.'
+                printf 'duet_pgduet_lag_bytes %s\n' "$max"
+                gauge duet_pgduet_retained_wal_bytes 'Largest distance from current WAL to slot restart LSN in bytes.'
+                printf 'duet_pgduet_retained_wal_bytes %s\n' "$held"
+            fi ;;
+        text)
+            if [ "$healthy" = true ]; then echo HEALTHY; else echo "DEGRADED$reasons"; fi
+            if [ "$complete" = true ]; then echo "lag_bytes=$max retained_wal_bytes=$held"; fi ;;
+    esac
+    return "$rc"
+}
+
 cmd_status() {
     local json=0 probe=1
     while [ $# -gt 0 ]; do
@@ -751,6 +892,18 @@ EOF
 # the settings every comparison runs under, so text output is the same on both nodes
 VERIFY_SET="SET TimeZone = 'UTC'; SET DateStyle = 'ISO, YMD'; SET IntervalStyle = 'postgres'; SET extra_float_digits = 3; SET bytea_output = 'hex';"
 
+# Keep the EXIT trap local. Read comm to EOF even when only printing 20
+# keys: an early reader exit sends SIGPIPE upstream and masks exit code 2.
+diff_keys() (
+    local t="$1" tmp
+    tmp="$(mktemp -d "${TMPDIR:-/tmp}/pgduet.XXXXXX")"
+    trap 'rm -f "$tmp/a" "$tmp/b"; rmdir "$tmp"' EXIT
+    { echo "$VERIFY_SET"; echo "SELECT pk || ' ' || hash FROM pgduet.table_rows(:'t'::regclass);"; } | q a -v t="$t" | LC_ALL=C sort > "$tmp/a"
+    { echo "$VERIFY_SET"; echo "SELECT pk || ' ' || hash FROM pgduet.table_rows(:'t'::regclass);"; } | q b -v t="$t" | LC_ALL=C sort > "$tmp/b"
+    LC_ALL=C comm -23 "$tmp/a" "$tmp/b" | sed -n '1,20{s/ [0-9a-f]*$//;s/^/   only or different on A: /;p;}'
+    LC_ALL=C comm -13 "$tmp/a" "$tmp/b" | sed -n '1,20{s/ [0-9a-f]*$//;s/^/   only or different on B: /;p;}'
+)
+
 cmd_verify() {
     local wait_s="" diff=0 fk=0
     while [ $# -gt 0 ]; do
@@ -781,12 +934,7 @@ cmd_verify() {
             printf 'DIFF   %s\n   A: %s\n   B: %s\n' "$t" "$ha" "$hb"
             rc=2
             if [ "$diff" = 1 ]; then
-                local tmp; tmp="$(mktemp -d "${TMPDIR:-/tmp}/pgduet.XXXXXX")"
-                { echo "$VERIFY_SET"; echo "SELECT pk || ' ' || hash FROM pgduet.table_rows(:'t'::regclass);"; } | q a -v t="$t" | LC_ALL=C sort > "$tmp/a"
-                { echo "$VERIFY_SET"; echo "SELECT pk || ' ' || hash FROM pgduet.table_rows(:'t'::regclass);"; } | q b -v t="$t" | LC_ALL=C sort > "$tmp/b"
-                LC_ALL=C comm -23 "$tmp/a" "$tmp/b" | sed 's/ [0-9a-f]*$//' | head -20 | sed 's/^/   only or different on A: /'
-                LC_ALL=C comm -13 "$tmp/a" "$tmp/b" | sed 's/ [0-9a-f]*$//' | head -20 | sed 's/^/   only or different on B: /'
-                rm -f "$tmp/a" "$tmp/b"; rmdir "$tmp"
+                diff_keys "$t"
             fi
         fi
     done
@@ -902,19 +1050,43 @@ EOF
 }
 
 cmd_purge() {
-    local tomb="7 days" conf="30 days" force=0
+    local tomb="7 days" conf="30 days" force=0 preview=0
     while [ $# -gt 0 ]; do
         case "$1" in
             --tombstones) tomb="${2:-}"; shift 2 ;;
+            --dry-run) preview=1; shift ;;
             --conflicts) conf="${2:-}"; shift 2 ;;
             --force) force=1; shift ;;
             *) die "purge: unknown option $1" ;;
         esac
     done
+    # Validate on both servers before deleting anything, including on older
+    # installations where the SQL function accepted a negative interval.
+    local n r
+    for n in a b; do
+        r="$(q "$n" -v t="$tomb" -v c="$conf" <<'EOF'
+SELECT bool_and(isfinite(i) AND i >= interval '0' AND now() - i <= now())
+FROM (VALUES (:'t'::interval), (:'c'::interval)) AS intervals(i);
+EOF
+)"
+        [ "$r" = t ] || die "purge: retention must be finite and nonnegative"
+    done
+    if [ "$preview" = 1 ]; then
+        for n in a b; do
+            r="$(q "$n" -v t="$tomb" -v c="$conf" <<'EOF'
+BEGIN READ ONLY;
+SELECT (SELECT count(*) FROM pgduet.tombstone WHERE ts < now() - :'t'::interval) || ' tombstone(s), ' ||
+       (SELECT count(*) FROM pgduet.conflict_log WHERE at < now() - :'c'::interval) || ' conflict log row(s)';
+COMMIT;
+EOF
+)"
+            info "node $n: would purge $r"
+        done
+        return 0
+    fi
     if [ "$force" = 0 ]; then
         wait_sync 30 || die "replication is not caught up. A tombstone purged while the peer still has unsent changes can let deleted rows come back. Fix replication first, or pass --force"
     fi
-    local n r
     for n in a b; do
         r="$(q "$n" -v t="$tomb" -v c="$conf" <<'EOF'
 SELECT pgduet.purge_tombstones(:'t'::interval) || ' tombstone(s), ' || pgduet.purge_conflicts(:'c'::interval) || ' conflict log row(s)';
@@ -1008,15 +1180,24 @@ main() {
     done
     [ $# -gt 0 ] || { usage >&2; exit 1; }
     local cmd="$1"; shift
+    if [ "$#" = 1 ] && { [ "$1" = "--help" ] || [ "$1" = "-h" ]; }; then usage; exit 0; fi
     case "$cmd" in
         version|--version) echo "pgduet $PGDUET_VERSION"; exit 0 ;;
     esac
     if [ -n "$config" ]; then load_config "$config"
     elif [ -r ./pgduet.conf ]; then load_config ./pgduet.conf
     fi
-    require_config
+    if [ "$cmd" = check ]; then
+        # Preserve a valid failure sample even when one DSN is missing.
+        PGDUET_A_DSN="${PGDUET_A_DSN:-}"
+        PGDUET_B_DSN="${PGDUET_B_DSN:-}"
+        PGDUET_PSQL="${PGDUET_PSQL:-psql}"
+    else
+        require_config
+    fi
     case "$cmd" in
         init) cmd_init "$@" ;;
+        check) cmd_check "$@" ;;
         status) cmd_status "$@" ;;
         conflicts) cmd_conflicts "$@" ;;
         verify) cmd_verify "$@" ;;

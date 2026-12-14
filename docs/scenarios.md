@@ -74,12 +74,13 @@ running node.
 - **s1, s2.** Node 1 never stopped taking writes. Node 2's own clients
   failed while it was down, as they would against any single server. After a
   reboot, recovery took 4.6 to 4.8 s once node 2 answered again.
-  **Found and fixed:** in the first run it took 131.8 s. The subscription
-  connection had no `connect_timeout`, so node 1's apply worker sat in a TCP
-  connect to the rebooting machine until the kernel gave up. pgduet now adds
-  `connect_timeout=10` and TCP keepalives to the subscription connection
-  unless the DSN sets them (`docs/design.md`, the `pgduet_sub` row); t00
-  checks it.
+  In the first run it took 131.8 s. Node 1's apply worker waited for TCP
+  while its peer rebooted. pgduet now adds `connect_timeout=10` and TCP
+  keepalives to the subscription connection unless the DSN sets them.
+  The t00 tests check these settings. They do not bound the worker's wall
+  time. In a later PostgreSQL 16 Docker network partition trial,
+  `pg_stat_activity` showed `LibPQWalReceiverConnect` for over 90 seconds
+  with these defaults. Measure the reconnect path on your own network.
 - **s3.** WAL held by each node's slot grew steadily, about 1.8 MB per minute
   at this load, to 54 MB on node 1 and 55 MB on node 2 after 30 minutes;
   `pg_wal` itself did not grow (352 MB and 112 MB, unchanged). `pgduet

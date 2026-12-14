@@ -655,8 +655,8 @@ CREATE OR REPLACE FUNCTION pgduet.purge_tombstones(p_retention interval DEFAULT 
 LANGUAGE plpgsql AS $fn$
 DECLARE n bigint;
 BEGIN
-    IF p_retention < interval '0' THEN
-        RAISE EXCEPTION 'pgduet: retention must not be negative';
+    IF NOT isfinite(p_retention) OR p_retention < interval '0' OR now() - p_retention > now() THEN
+        RAISE EXCEPTION 'pgduet: retention must be finite and nonnegative';
     END IF;
     DELETE FROM pgduet.tombstone WHERE ts < clock_timestamp() - p_retention;
     GET DIAGNOSTICS n = ROW_COUNT;
@@ -689,6 +689,9 @@ CREATE OR REPLACE FUNCTION pgduet.purge_conflicts(p_retention interval DEFAULT '
 LANGUAGE plpgsql AS $fn$
 DECLARE n bigint;
 BEGIN
+    IF NOT isfinite(p_retention) OR p_retention < interval '0' OR now() - p_retention > now() THEN
+        RAISE EXCEPTION 'pgduet: retention must be finite and nonnegative';
+    END IF;
     DELETE FROM pgduet.conflict_log WHERE at < clock_timestamp() - p_retention;
     GET DIAGNOSTICS n = ROW_COUNT;
     RETURN n;

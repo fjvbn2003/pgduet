@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Invalid input must be rejected before invoking psql, on every supported bash.
+set -eu
+cd "$(dirname "$0")/.."
+export PGDUET_A_DSN=unused PGDUET_B_DSN=unused PGDUET_PSQL=false
+reject() {
+    local message="$1" out
+    shift
+    if out=$(bin/pgduet "$@" 2>&1) || [[ $out != *"$message"* ]]; then
+        printf 'expected rejection (%s), got %s\n' "$message" "$out" >&2
+        exit 1
+    fi
+}
+reject "invalid table name" conflicts --table $'public.acct\nanother'
+reject "invalid table name" add-table $'\npublic.acct'
+reject "must be a number" conflicts --limit $'1\n2'
+reject "must be a number" wait --timeout $'30\n'
+reject "must be a number" verify --wait '1 day'
+unset PGDUET_A_DSN PGDUET_B_DSN
+bin/pgduet check --help >/dev/null
+if out=$(bin/pgduet --config /dev/null check --json); then exit 1; else rc=$?; fi
+case "$rc $out" in
+    '1 '*'"healthy":false'*'a_unconfigured'*'b_unconfigured'*) ;;
+    *) echo "unconfigured probes must fail without opening a default connection" >&2; exit 1 ;;
+esac
+echo "7 offline validation cases passed"

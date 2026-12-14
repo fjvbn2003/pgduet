@@ -26,6 +26,9 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Offline argument validation
+        run: test/offline.sh
+
       - name: List shell scripts
         run: |
           # every *.sh plus the CLI, which has no extension

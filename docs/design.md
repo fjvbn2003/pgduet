@@ -29,7 +29,7 @@ PostgreSQL services that allow logical replication but not custom extensions
 |---|---|---|
 | `pgduet_pub` | each node | publishes the managed tables; `publish = 'insert, update, delete'` (no TRUNCATE) |
 | `pgduet_pub_meta` | each node | publishes `pgduet.tombstone` and `pgduet.heartbeat (node, seq, ts)`, inserts only |
-| `pgduet_sub` | each node | subscribes to the other node's two publications with `origin = none`, so changes that arrived from the peer are never sent back, and with `streaming = off` spelled out (its default differs by version, [versions.md](versions.md)). Its connection string is the peer DSN plus `connect_timeout=10` and TCP keepalives unless the DSN sets them: without them a reconnect attempt during the peer's reboot waited about three minutes for the kernel's TCP timeout |
+| `pgduet_sub` | each node | subscribes to the other node's two publications with `origin = none`, so changes that arrived from the peer are never sent back, and with `streaming = off` spelled out (its default differs by version, [versions.md](versions.md)). Its connection string is the peer DSN plus `connect_timeout=10` and TCP keepalives unless the DSN sets them. A worker can still wait on a TCP connection for longer than ten seconds ([scenario s2](scenarios.md#notes-per-scenario)) |
 | `pgduet_ts`, `pgduet_node`, `pgduet_born` | each managed table | the row's version and the birth time of its incarnation |
 | `zzz_pgduet_local` | each managed table | BEFORE INSERT/UPDATE/DELETE, fires for local writes only |
 | `zzz_pgduet_apply` | each managed table | BEFORE INSERT/UPDATE/DELETE, `ENABLE REPLICA`, fires only in the apply worker |

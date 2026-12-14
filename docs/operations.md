@@ -1,0 +1,79 @@
+# Operating pgduet
+
+[한국어](operations.ko.md) · [Quick start](../README.md#quick-start) · [Security](../SECURITY.md)
+
+## Is replication healthy?
+
+Set `PGDUET_A_DSN` and `PGDUET_B_DSN` as in the quick start or put `--config /path/to/pgduet.conf` before `check`. Use a trusted configuration and a protected password file.
+
+```sh
+bin/pgduet check --json --timeout 5
+bin/pgduet check --prometheus --max-lag-bytes 16777216
+```
+
+`check` reads existing state. Use `status` when an actual test write is acceptable. Run `verify` separately to compare data. It can be expensive. Plan for a quiet interval.
+
+| Signal | Interpretation |
+| --- | --- |
+| Exit 0 | The probe passed with the chosen threshold. |
+| Exit 1 | Inspect the fault list. A valid degraded report is useful monitoring data. |
+| Other exit, missing or invalid report | Treat monitoring as failed and inspect the configuration, permissions and runtime. |
+| JSON schema 1 | `tool`, `healthy`, `nodes` (`a`, `b`), `reasons` and numeric `metrics`. Missing measurements are unknown. |
+| Prometheus | `duet_healthy{tool="pgduet"}` is 1 or 0. `duet_node_up` records probe responses. `duet_fault` appears only for active reasons. Tool measurements start with `duet_pgduet_`. |
+
+The threshold above is an example. `--timeout` accepts 1 to 999 seconds per probe, default 5. Use a separate deadline for the whole command. A missing response can also mean that the probe lacks access.
+
+Both node identities, the two expected publications, the subscription configuration, a running apply worker, tables in the ready state and an active slot with usable WAL must be visible. A connection to A in both DSNs fails the identity check.
+
+- `lag_bytes` is the larger gap between current WAL and confirmed flush on the two outgoing slots. WAL includes other activity on the server. This is an estimate of transport progress.
+- `retained_wal_bytes` uses the restart LSN instead. Also monitor free disk space and slot invalidation. Neither value predicts an exact recovery point.
+- There is no default byte ceiling. Choose a threshold using normal WAL volume and the disk available during an outage.
+
+The timeout sets `PGCONNECT_TIMEOUT` for the client and `statement_timeout` for the catalog query. An explicit DSN option can take precedence. If `PGDUET_PSQL` wraps a container command, forward the environment to the client. A subscription worker establishing its own connection can still wait for the kernel. In a PostgreSQL 16 Docker partition trial, we saw `LibPQWalReceiverConnect` for over 90 seconds despite the subscription's `connect_timeout=10`.
+
+The probe checks publication membership and operation flags, and requires the four managed triggers per table to be enabled in their intended modes. It does not parse trigger bodies. A user without catalog visibility may see `*_unavailable` even when the database is online.
+
+### Separate monitoring account
+
+After setup, grant access to the two metadata tables on each database. Have a database administrator grant this group role to a dedicated login that can connect to the application database. Keep the setup account out of the scheduler.
+
+```sql
+CREATE ROLE pgduet_probe NOLOGIN;
+GRANT USAGE ON SCHEMA pgduet TO pgduet_probe;
+GRANT SELECT ON pgduet.node, pgduet.managed TO pgduet_probe;
+```
+
+The Docker tests run the probe under this role and confirm it cannot read the fixture's application rows or write a heartbeat. Check inherited privileges and catalog access in your environment. Use separate credentials for migrations, `verify` and `status`.
+
+## Collect from a scheduler
+
+With [Duet Lab](https://github.com/fjvbn2003/duet-lab) checked out alongside this repository, run the following once a minute as the same operator. Use a private writable directory already configured in node_exporter and readable by the exporter.
+
+```sh
+../duet-lab/duet-lab collect --pair west --directory /var/lib/node_exporter/textfile_collector \
+  bin/pgduet --max-lag-bytes 16777216
+```
+
+[Collector setup and alert rules](https://github.com/fjvbn2003/duet-lab/tree/main/monitoring) cover failed probes, missing files and stale samples. Treat an alert as a request to investigate. Never automate a role change or repair from this signal.
+
+## Recovery checklist
+
+Coordinate changes on both databases through one operator. Coordinate across sites before acting. Retain independent backups and record both nodes' roles and the last application writes you can confirm.
+
+1. For `a_slot` or `b_slot`, check `pg_replication_slots` on the named sender. Inspect disk headroom, `wal_status`, `restart_lsn` and `confirmed_flush_lsn`. If the required WAL is gone, follow [Rebuilding a node](../README.md#rebuilding-a-node). A fresh slot cannot recover missed transactions.
+2. For `*_subscription`, inspect the subscriber log and `pg_stat_subscription`. For `*_publication` or `*_triggers`, pause application writes and compare the table list, publication settings and trigger modes on both nodes. Restoring the settings alone cannot replay changes that were never published.
+3. Once the link is stable, let both sides catch up, inspect conflicts, then compare content. The diff prints at most 20 keys per direction per table. Foreign key checks can be expensive.
+4. Preview cleanup separately. Preserve the conflict log for investigation. Choose retention longer than the longest outage plus catch-up and a safety margin. A preview counts eligible rows at read time. A real purge checks for catch-up again.
+
+```sh
+bin/pgduet wait --timeout 60
+bin/pgduet conflicts --since '1 day'
+bin/pgduet verify --diff --fk
+bin/pgduet purge --dry-run --tombstones '30 days' --conflicts '90 days'
+```
+
+Schedule one change at a time across the pair. A DDL change can succeed on only one side (exit 3). Inspect both schemas before retrying. Upgrade installed SQL objects with `bin/pgduet upgrade` during a maintenance window after taking backups to get the SQL-side retention checks.
+
+## Rehearse first
+
+Run `./duet-lab run postgres --report report.html` inside [Duet Lab](https://github.com/fjvbn2003/duet-lab) to see a disposable pair disconnect, disagree and converge. This rehearsal creates its own Docker containers and uses no production addresses.

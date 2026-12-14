@@ -2,11 +2,12 @@
 
 [![CI](https://github.com/fjvbn2003/pgduet/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/fjvbn2003/pgduet/actions/workflows/ci.yml)
 
-pgduet 는 PostgreSQL 에 기본으로 들어 있는 논리 복제 위에서 두 대의 서버가 동시에 쓰기를 받도록(active-active) 만드는 도구입니다. 순수 SQL(PL/pgSQL)과 bash 로만 작성되어 있으며, 확장도 상주 프로그램도 필요하지 않습니다.
+[English](README.md) · [빠른 시작](#빠른-시작) · [모니터링과 복구](docs/operations.ko.md) · [통신 단절 실험](https://github.com/fjvbn2003/duet-lab/blob/main/README.ko.md) · [두 VM 시험 결과](test/results/operations.md)
 
-Pacemaker, Patroni, etcd, 감시(witness) 노드, 펜싱, 정족수 가운데 어느 것도 쓰지 않습니다. 주 서버를 뽑는 과정도, 장애 조치(failover)도 없습니다. 두 노드는 언제나 쓰기를 받으며, 상대 노드나 둘 사이의 연결이 끊겨도 각자 읽기와 쓰기를 계속 처리합니다. 다시 연결되면 복제가 밀린 변경을 따라잡고, 충돌은 양쪽에서 같은 규칙으로 해소됩니다.
-
-[English](README.md) · [설계 문서(영어)](docs/design.md)
+**회선이 끊겨도 두 사업장의 PostgreSQL에서 계속 쓰기를 받습니다.** pgduet은
+양방향 논리 복제를 설정하고, 충돌을 행 단위로 해결하며, 반영되지 않은 행을
+검토할 수 있도록 기록합니다. PostgreSQL 16 이상에서 Bash와 SQL로 동작합니다.
+별도 확장이나 상주 프로세스가 필요 없습니다.
 
 > **먼저 읽어 주십시오.** 노드가 두 대뿐이면 정족수를 만들 수 없습니다. 두 노드가 서로 연결되지 않은 동안에도 양쪽은 계속 쓰기를 받습니다. 그 사이에 양쪽이 **같은 행**을 고치면, 다시 연결되었을 때 한쪽의 변경만 남고 다른 쪽의 변경은 버려집니다. 버려진 쓰기는 행 전체와 함께 `pgduet.conflict_log` 에 남지만, 그것을 다시 합쳐 주는 기능은 없습니다. 이것을 받아들일 수 없는 자료라면 pgduet 를 쓰지 마십시오.
 
@@ -52,10 +53,27 @@ bin/pgduet status
 bin/pgduet verify --wait 60
 bin/pgduet ddl "ALTER TABLE orders ADD COLUMN note text"
 bin/pgduet conflicts --since '1 day'
-bin/pgduet purge --tombstones '7 days'      # 삭제 표식은 가장 긴 단절보다 오래 남아야 합니다
+bin/pgduet purge --dry-run --tombstones '7 days'
 ```
 
 `init` 은 먼저 두 노드를 점검합니다(판, `wal_level`, 권한, 남은 슬롯과 작업자 수, 기존 구독). 점검 하나라도 실패하거나 고른 테이블에 기본 키가 없으면 아무것도 바꾸지 않고 멈춥니다. 관리 대상 테이블마다 `pgduet_ts`, `pgduet_node`, `pgduet_born` 세 열과 트리거 네 개가 추가됩니다([설계 노트](docs/design.md)).
+
+## 운영 상태 확인
+
+설정이 끝나면 주기적인 점검에는 읽기 전용 `check`를 사용합니다.
+WAL 지연과 슬롯 상태, 구독 워커를 확인합니다. `status`는 기본적으로 실제 쓰기를 시도합니다.
+
+```sh
+bin/pgduet check --json
+bin/pgduet check --prometheus --max-lag-bytes 16777216
+```
+
+정상은 종료 코드 0, 이상 감지는 1입니다. 위 기준값은 예시입니다.
+삭제 표식 보존 기간은 예상 가능한 최장 단절 시간과 복제가 따라잡는 시간을 합한 것보다 길게 잡고, `purge --dry-run`으로 먼저 건수를 확인합니다.
+
+[운영 가이드](docs/operations.ko.md)에서 지표와 복구 순서를 확인하거나
+[Duet Lab](https://github.com/fjvbn2003/duet-lab/blob/main/README.ko.md)에서
+`./duet-lab run postgres --report replay.html`로 임시 노드 두 대의 통신 단절을 재현할 수 있습니다.
 
 ## PostgreSQL 버전
 

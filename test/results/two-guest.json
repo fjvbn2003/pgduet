@@ -1,0 +1,80 @@
+{
+  "observed_at": "2026-12-14T16:22:45+00:00",
+  "steps": [
+    {
+      "phase": "connected",
+      "elapsed_ms": 898,
+      "a": "v1",
+      "b": "v1",
+      "check": {
+        "schema": 1,
+        "tool": "pgduet",
+        "healthy": true,
+        "nodes": {
+          "a": true,
+          "b": true
+        },
+        "reasons": [],
+        "metrics": {
+          "lag_bytes": 368,
+          "retained_wal_bytes": 3472
+        }
+      }
+    },
+    {
+      "phase": "partitioned",
+      "elapsed_ms": 4779,
+      "a": "v2",
+      "b": "v1",
+      "check": {
+        "schema": 1,
+        "tool": "pgduet",
+        "healthy": false,
+        "nodes": {
+          "a": true,
+          "b": false
+        },
+        "reasons": [
+          "b_unavailable"
+        ],
+        "metrics": {}
+      }
+    },
+    {
+      "phase": "reconnected",
+      "elapsed_ms": 5520,
+      "a": "v2",
+      "b": "v2",
+      "check": {
+        "schema": 1,
+        "tool": "pgduet",
+        "healthy": true,
+        "nodes": {
+          "a": true,
+          "b": true
+        },
+        "reasons": [],
+        "metrics": {
+          "lag_bytes": 200,
+          "retained_wal_bytes": 3472
+        }
+      }
+    }
+  ],
+  "verified": true,
+  "duration_ms": 8146,
+  "engine": "postgres",
+  "tool": "pgduet",
+  "source_sha256": {
+    "bin/pgduet": "470bea6f2157d7bd442cf4b45b58036daee835f9ac075146288ff79ef08db31a",
+    "sql/pgduet.sql": "39d30cb50428571f2a17aa7d929df237e3c9d63f286787bb404be3c098654c68"
+  },
+  "image_tag": "docker.io/library/postgres:16",
+  "image_id": "sha256:a026aff735540e5492c2ac4a782edd7dffa9b3b816dbda710d63b7a84f2c9b82",
+  "observers": "site A",
+  "promtool": {
+    "version": "3.5.0",
+    "direct": "pass",
+    "collector": "pass"
+  }
+}

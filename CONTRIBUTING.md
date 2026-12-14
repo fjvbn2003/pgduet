@@ -1,5 +1,10 @@
 # Contributing
 
+Run `test/offline.sh` for argument validation without a database.
+Use `test/run.sh t00` with disposable Docker containers for initialization,
+read-only monitoring, the least-privilege probe and retention safeguards.
+The same cases run in the full version matrix.
+
 Thank you for looking. pgduet is small on purpose: plain SQL, PL/pgSQL and
 bash on top of PostgreSQL's built-in logical replication, no extension and no
 daemon. Changes that keep it that way are the easiest to accept.
