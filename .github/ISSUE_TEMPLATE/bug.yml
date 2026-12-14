@@ -1,0 +1,27 @@
+name: Reproducible bug
+description: Report a problem using synthetic data
+body:
+  - type: markdown
+    attributes:
+      value: "For security reports, use Security → Report a vulnerability. Remove credentials, private addresses and customer data."
+  - type: textarea
+    id: environment
+    attributes:
+      label: Version and environment
+      description: Include the commit, OS, architecture, client and engine versions.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Smallest reproducer
+      description: Provide synthetic input and commands, including the role of each endpoint.
+    validations:
+      required: true
+  - type: textarea
+    id: behavior
+    attributes:
+      label: Expected and observed behavior
+      description: Include exit codes and any effect on stored data.
+    validations:
+      required: true

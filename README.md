@@ -4,6 +4,8 @@
 
 [한국어](README.ko.md) · [Quick start](#quick-start) · [Monitoring and recovery](docs/operations.md) · [Network partition lab](https://github.com/fjvbn2003/duet-lab) · [Two-VM trial](test/results/operations.md)
 
+[Replay the outage](https://fjvbn2003.github.io/duet-lab/) · [Contribute](CONTRIBUTING.md) · [Branches](BRANCHING.md)
+
 **Keep two PostgreSQL sites writable through a network outage.** pgduet
 sets up bidirectional logical replication, resolves competing changes a row
 at a time, and keeps the losing rows for review. It runs on PostgreSQL 16+

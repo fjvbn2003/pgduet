@@ -1,0 +1,96 @@
+{
+  "engine": "postgres",
+  "tool": "pgduet",
+  "started": "2026-12-14T17:16:46+00:00",
+  "guests": 2,
+  "os": "Rocky Linux 9.8",
+  "runtime": "rootless Podman 5.8.2",
+  "effective_policy": "operator-managed",
+  "quadlet": true,
+  "observations": [
+    {
+      "event": "migration",
+      "read_before_write": [
+        "v1",
+        "v1"
+      ],
+      "read_after_write": [
+        "v2",
+        "v2"
+      ],
+      "check": {
+        "schema": 1,
+        "tool": "pgduet",
+        "healthy": true,
+        "nodes": {
+          "a": true,
+          "b": true
+        },
+        "reasons": [],
+        "metrics": {
+          "lag_bytes": 0,
+          "retained_wal_bytes": 3592
+        }
+      },
+      "verified": true
+    },
+    {
+      "event": "reboot_b",
+      "read_before_write": [
+        "v2",
+        "v2"
+      ],
+      "read_after_write": [
+        "v3",
+        "v3"
+      ],
+      "check": {
+        "schema": 1,
+        "tool": "pgduet",
+        "healthy": true,
+        "nodes": {
+          "a": true,
+          "b": true
+        },
+        "reasons": [],
+        "metrics": {
+          "lag_bytes": 0,
+          "retained_wal_bytes": 268968
+        }
+      },
+      "verified": true,
+      "boot_id_changed": true
+    },
+    {
+      "event": "reboot_a",
+      "read_before_write": [
+        "v3",
+        "v3"
+      ],
+      "read_after_write": [
+        "v4",
+        "v4"
+      ],
+      "check": {
+        "schema": 1,
+        "tool": "pgduet",
+        "healthy": true,
+        "nodes": {
+          "a": true,
+          "b": true
+        },
+        "reasons": [],
+        "metrics": {
+          "lag_bytes": 0,
+          "retained_wal_bytes": 176
+        }
+      },
+      "verified": true,
+      "boot_id_changed": true
+    }
+  ],
+  "source_sha256": "470bea6f2157d7bd442cf4b45b58036daee835f9ac075146288ff79ef08db31a",
+  "sql_sha256": "39d30cb50428571f2a17aa7d929df237e3c9d63f286787bb404be3c098654c68",
+  "quadlet_source": "fixture for an initialized PostgreSQL volume",
+  "finished": "2026-12-14T17:18:26+00:00"
+}

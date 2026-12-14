@@ -22,23 +22,19 @@ REPO="$(cd "$TEST_DIR/.." && pwd)"
 UA=pgduet-u-a; UB=pgduet-u-b; UNET=pgduet-u-net; UCLI=pgduet-u-cli
 # as in lib.sh: the CLI runs with the client programs of the newer node
 UC="$UA"; [ "$CC" = "$CB" ] && UC="$UB"
-u_cleanup() {
-    docker rm -f -v "$UA" "$UB" "$UCLI" >/dev/null 2>&1
-    docker network rm "$UNET" >/dev/null 2>&1
-    return 0
-}
-[ "${KEEP:-0}" = 1 ] || trap u_cleanup EXIT
+. "$TEST_DIR/rig.sh"
+pg_test_claim "$UNET" "$UA" "$UB" "$UCLI" || { fail "test rig name collision or inventory failure"; exit 1; }
+[ "${KEEP:-0}" = 1 ] || trap pg_test_cleanup EXIT
 
 rnd() { printf 't%s' "$(od -An -N12 -tx1 /dev/urandom | tr -d ' \n')"; }
 # Throwaway passwords: in this process's environment and the containers' only.
 SUPW="$(rnd)"; DPW="$(rnd)"; APW="$(rnd)"
 export SUPW DPW APW
 
-u_cleanup
-docker network create "$UNET" >/dev/null || { fail "create network $UNET"; exit 1; }
+docker network create --label "$PG_TEST_LABEL" "$UNET" >/dev/null || { fail "create network $UNET"; exit 1; }
 for c in "$UA:55441:$IMAGE" "$UB:55442:$IMAGE_B"; do
     img="${c#*:*:}"; port="${c#*:}"; port="${port%%:*}"; c="${c%%:*}"
-    docker run -d --name "$c" --network "$UNET" --memory 1g --pull never \
+    docker run -d --label "$PG_TEST_LABEL" --name "$c" --network "$UNET" --memory 1g --pull never \
         --user postgres --cap-drop ALL --security-opt no-new-privileges \
         -p "127.0.0.1:$port:5432" \
         -e POSTGRES_PASSWORD="$SUPW" -e POSTGRES_DB=app \
@@ -217,7 +213,7 @@ appb "UPDATE items SET tag = 'y' WHERE id = 5" >/dev/null
 converged "after ddl as duet"
 
 # --- 9. the CLI itself in a throwaway container, also without root -----------
-out="$(docker run --rm --name "$UCLI" --network "$UNET" --pull never --memory 256m \
+out="$(docker run --rm --label "$PG_TEST_LABEL" --name "$UCLI" --network "$UNET" --pull never --memory 256m \
         --user postgres --cap-drop ALL --security-opt no-new-privileges \
         -v "$REPO:/pgduet:ro" \
         -e PGPASSWORD -e PGDUET_A_DSN -e PGDUET_B_DSN -e PGDUET_A_PEER_DSN -e PGDUET_B_PEER_DSN \

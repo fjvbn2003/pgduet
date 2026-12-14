@@ -1,4 +1,49 @@
-# Contributing
+# Contributing to pgduet
+
+[한국어](CONTRIBUTING.ko.md) · [Branches and releases](BRANCHING.md) · [Security](SECURITY.md)
+
+A useful first contribution can be a failing test, clearer example,
+translation or a brief account of a restore drill. Exercise a publication or monitoring permission on a different PostgreSQL version.
+
+## Start with a small reproduction
+
+1. Check the [issues](https://github.com/fjvbn2003/pgduet/issues) for related work.
+   Include the command, versions, expected behavior and the smallest
+   synthetic fixture that demonstrates the problem.
+2. Fork the project and create a short-lived branch from current `main`.
+3. Run the offline checks below, add a failing regression and run them again
+   after the fix. Exercise the changed behavior on a disposable host.
+4. Open a focused pull request against `main`. Describe the risk to existing
+   data, test output, compatibility and how an operator can roll back.
+   Drafts are welcome for early feedback.
+
+### Offline
+
+```sh
+test/offline.sh
+```
+
+### Small live test
+
+Use a clean test account and a separate host. Integration scripts can
+create and remove containers, networks, volumes or local fixtures with
+reserved names. Keep production credentials and data off this host.
+
+```sh
+docker pull postgres:16
+test/run.sh t00 t01
+```
+
+## Safety and review
+
+Keep exactly two service endpoints. A third host may observe a test.
+A failed probe must never promote, replace, redirect or delete a writer.
+Show both refused and successful operations when changing recovery behavior.
+Cover a retry after interruption and preserve both originals on uncertainty.
+Redact identifiers, secrets, local paths and private network details from
+public output. Use [private reporting](SECURITY.md) for vulnerabilities.
+
+## Project-specific notes
 
 Run `test/offline.sh` for argument validation without a database.
 Use `test/run.sh t00` with disposable Docker containers for initialization,
@@ -59,3 +104,12 @@ randomized test (`t08`) converges on every seed.
 Include `pgduet status --json` from both nodes, the output of
 `pgduet verify --diff`, and the relevant part of `pgduet conflicts`. For a
 security problem, see [`SECURITY.md`](SECURITY.md) instead.
+
+### Reusing a test machine
+
+The harness refuses occupied container and network names. It labels the
+objects created by a run and removes those IDs only. If you used
+`KEEP=1`, inspect your previous test objects and retire them intentionally
+before the next run. The preflight is not a lock across concurrent jobs.
+Use a separate Docker daemon per job. DSN mode can reset application
+databases. Restrict that mode to explicitly disposable database pairs.

@@ -1,0 +1,17 @@
+name: Proposal or field report
+description: Share a use case, test or documentation idea
+body:
+  - type: textarea
+    id: workflow
+    attributes:
+      label: What are you trying to do?
+      description: Describe a specific workflow without sensitive details.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: How would you verify the result?
+      description: Include success and failure cases, and what should stay unchanged.
+    validations:
+      required: true

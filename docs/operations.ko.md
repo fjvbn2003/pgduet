@@ -1,5 +1,7 @@
 # pgduet 운영 가이드
 
+[두 VM 순차 재부팅 결과](../test/results/operations.md#rolling-reboot) · [관찰 기록](../test/results/rolling-reboot.json)
+
 [English](operations.md) · [빠른 시작](../README.ko.md#빠른-시작) · [보안](../SECURITY.md)
 
 ## 복제가 정상인지 확인하기

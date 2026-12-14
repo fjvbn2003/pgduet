@@ -18,6 +18,11 @@
 # test is reported as skipped with the reason.
 set -uo pipefail
 cd "$(dirname "$0")"
+. ./rig.sh
+if [ "${PGDUET_MODE:-docker}" = docker ]; then
+    pg_test_claim pgduet-net pgduet-a pgduet-b || exit 1
+    [ "${KEEP:-0}" = 1 ] || trap pg_test_cleanup EXIT
+fi
 . ./lib.sh
 
 if [ "$PGDUET_MODE" = docker ]; then
@@ -27,21 +32,14 @@ if [ "$PGDUET_MODE" = docker ]; then
         || { echo "image $IMAGE_B is not present locally; this script does not pull" >&2; exit 1; }
 fi
 
-cleanup() {
-    [ "$PGDUET_MODE" = docker ] || return 0
-    docker rm -f -v "$CA" "$CB" >/dev/null 2>&1
-    docker network rm "$NET" >/dev/null 2>&1
-}
-
 start() {
-    cleanup
     # a throwaway password, alive only in the containers' environment
     local pw; pw="t$(od -An -N12 -tx1 /dev/urandom | tr -d ' \n')"
-    docker network create "$NET" >/dev/null
+    docker network create --label "$PG_TEST_LABEL" "$NET" >/dev/null || exit 1
     local c port img
     for c in "$CA:55431:$IMAGE" "$CB:55432:$IMAGE_B"; do
         img="${c#*:*:}"; port="${c#*:}"; port="${port%%:*}"; c="${c%%:*}"
-        docker run -d --name "$c" --network "$NET" --memory 1g --pull never \
+        docker run -d --label "$PG_TEST_LABEL" --name "$c" --network "$NET" --memory 1g --pull never \
             -p "127.0.0.1:$port:5432" \
             -e POSTGRES_PASSWORD="$pw" -e POSTGRES_DB=app \
             "$img" \
@@ -120,6 +118,7 @@ if [ "$PGDUET_MODE" = dsn ]; then
 elif [ "${KEEP:-0}" = 1 ]; then
     echo "containers left running (KEEP=1)"
 else
-    cleanup
+    trap - EXIT
+    pg_test_cleanup || rc=1
 fi
 exit $rc

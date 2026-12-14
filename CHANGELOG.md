@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+- Refuse reserved Docker names already in use. Clean up test resources by their
+  per-run labels and full IDs, including the low-privilege and WAL fixtures.
+- Use the shared psql helpers for the WAL fixture on older ShellCheck versions.
+
+- Record a rolling reboot on two guests, with checks and two-sided reads before and after every write.
+- Add English and Korean contributor instructions, branch guidelines and issue templates.
+
 ### Added
 
 - Read-only `check` with JSON schema 1, Prometheus gauges and per-probe timeouts.

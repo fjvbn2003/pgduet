@@ -24,3 +24,4 @@ case "$rc $out" in
     *) echo "unconfigured probes must fail without opening a default connection" >&2; exit 1 ;;
 esac
 echo "7 offline validation cases passed"
+test/ownership.sh

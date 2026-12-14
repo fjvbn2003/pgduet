@@ -4,6 +4,8 @@
 
 [English](README.md) · [빠른 시작](#빠른-시작) · [모니터링과 복구](docs/operations.ko.md) · [통신 단절 실험](https://github.com/fjvbn2003/duet-lab/blob/main/README.ko.md) · [두 VM 시험 결과](test/results/operations.md)
 
+[데모 열기](https://fjvbn2003.github.io/duet-lab/) · [기여 안내](CONTRIBUTING.ko.md) · [브랜치 전략](BRANCHING.md#한국어)
+
 **회선이 끊겨도 두 사업장의 PostgreSQL에서 계속 쓰기를 받습니다.** pgduet은
 양방향 논리 복제를 설정하고, 충돌을 행 단위로 해결하며, 반영되지 않은 행을
 검토할 수 있도록 기록합니다. PostgreSQL 16 이상에서 Bash와 SQL로 동작합니다.

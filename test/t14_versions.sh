@@ -266,18 +266,14 @@ if [ "$PGDUET_MODE" != docker ]; then
     exit $?
 fi
 WA=pgduet-w-a; WB=pgduet-w-b; WNET=pgduet-w-net
-w_cleanup() {
-    docker rm -f -v "$WA" "$WB" >/dev/null 2>&1
-    docker network rm "$WNET" >/dev/null 2>&1
-    return 0
-}
-[ "${KEEP:-0}" = 1 ] || trap w_cleanup EXIT
-w_cleanup
+. "$TEST_DIR/rig.sh"
+pg_test_claim "$WNET" "$WA" "$WB" || { fail "test rig name collision or inventory failure"; exit 1; }
+[ "${KEEP:-0}" = 1 ] || trap pg_test_cleanup EXIT
 WPW="t$(od -An -N12 -tx1 /dev/urandom | tr -d ' \n')"
-docker network create "$WNET" >/dev/null || { fail "create network $WNET"; finish; exit 1; }
+docker network create --label "$PG_TEST_LABEL" "$WNET" >/dev/null || { fail "create network $WNET"; finish; exit 1; }
 for c in "$WA:$IMAGE" "$WB:$IMAGE_B"; do
     img="${c#*:}"; c="${c%%:*}"
-    docker run -d --name "$c" --network "$WNET" --memory 1g --pull never \
+    docker run -d --label "$PG_TEST_LABEL" --name "$c" --network "$WNET" --memory 1g --pull never \
         -e POSTGRES_PASSWORD="$WPW" -e POSTGRES_DB=app \
         "$img" \
         -c wal_level=replica -c max_slot_wal_keep_size=1GB -c wal_retrieve_retry_interval=1s \
@@ -290,9 +286,9 @@ for c in "$WA" "$WB"; do
         sleep 0.5
     done
 done
-sa() { docker exec -i "$WA" psql -U postgres -d app -X -qAt -v ON_ERROR_STOP=1 -c "$1"; }
-sb() { docker exec -i "$WB" psql -U postgres -d app -X -qAt -v ON_ERROR_STOP=1 -c "$1"; }
 WC="$WA"; [ "$CC" = "$CB" ] && WC="$WB"
+# Use lib.sh's original helpers for this last section, bound to the WAL fixture.
+CA=$WA; CB=$WB; DB=app
 export PGPASSWORD="$WPW"
 export PGDUET_PSQL="docker exec -i -e PGPASSWORD $WC psql"
 export PGDUET_PG_DUMP="docker exec -i -e PGPASSWORD $WC pg_dump"
