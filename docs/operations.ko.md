@@ -1,6 +1,6 @@
 # pgduet 운영 가이드
 
-[두 VM 순차 재부팅 결과](../test/results/operations.md#rolling-reboot) · [관찰 기록](../test/results/rolling-reboot.json)
+[두 VM 순차 재부팅 결과](../test/results/operations.md#rolling-reboot) · [관찰 기록](../test/results/rolling-reboot.json) · [두 VM 앱 계정 시험](../test/results/application-writer.md#한국어)
 
 [English](operations.md) · [빠른 시작](../README.ko.md#빠른-시작) · [보안](../SECURITY.md)
 
@@ -46,6 +46,52 @@ GRANT SELECT ON pgduet.node, pgduet.managed TO pgduet_probe;
 ```
 
 Docker 테스트에서 이 역할로 점검을 실행하고 업무용 테스트 테이블 조회와 하트비트 쓰기 권한이 없음을 확인합니다. 실제 환경에서는 상속된 권한과 카탈로그 접근 정책도 확인합니다. 마이그레이션과 `verify`, `status`는 별도 계정으로 실행합니다.
+
+## 애플리케이션 쓰기 노드 한 곳만 허용
+
+두 데이터베이스에 애플리케이션 전용 로그인 역할을 만드세요. 애플리케이션에
+복제나 관리자 자격 증명을 주지 마세요. 위에서 설명한 모니터링 계정으로
+아래 검사를 실행할 수 있습니다.
+
+```sh
+bin/pgduet check --app-role orders_app --writer a --json
+bin/pgduet check --app-role orders_app --writer none --json
+bin/pgduet check --app-role orders_app --writer b --prometheus
+```
+
+각 명령은 계획된 전환의 **서로 다른 단계**에서 사용합니다. 검사 자체는
+권한을 변경하거나 트래픽을 전환하거나 노드를 승격하지 않습니다.
+
+1. 최초 권한과 복제 상태를 확인한 뒤 쓰기를 멈추고 진행 중인 트랜잭션과
+   커넥션 풀을 비우세요. 다른 접근 경로도 격리하세요.
+2. 조직의 권한 관리 절차로 A의 쓰기 권한을 회수하세요. `--writer none`을
+   확인하고 실제 계정으로 양쪽 모두 쓰기가 거부되는지 시험하세요. 복제가
+   따라오면 `verify --wait 60 --fk`를 실행하고 승인된 쓰기 기록과 두 사본을
+   대조하세요.
+3. 운영자 검토를 거쳐 B에 최소 권한을 부여하세요. `--writer b`를 확인하고
+   양쪽에서 실제 애플리케이션 계정으로 롤백할 쓰기를 시험한 후 B 경로만
+   여세요. 마이그레이션이나 권한 변경 뒤에도 다시 점검하세요.
+
+양쪽 모두 응답하고 노드 ID가 맞아야 합니다. 관리 테이블이 하나 이상이며
+목록이 서로 같아야 합니다. 두 곳 모두 지정 계정의 로그인이 활성화돼야 합니다.
+지정한 쓰기 노드에는 모든 관리 테이블의 스키마 사용 권한과 각 테이블에서
+INSERT, UPDATE, DELETE 중 하나 이상의 실효 권한이 필요합니다. 다른 쪽에서는
+PUBLIC, 개별 열, 상속, `SET ROLE`을 통해서라도 이 권한이 있으면 실패합니다.
+`none`은 양쪽에 이 제한을 적용합니다. 양쪽 모두 슈퍼유저, 복제, 역할 또는
+데이터베이스 생성, BYPASSRLS, 전체 데이터 쓰기, 테이블 소유권, 해당 스키마의
+객체 생성, TRIGGER와 TRUNCATE 권한도 거부합니다.
+
+JSON의 `reasons`와 Prometheus의 장애 레이블에는 `a_` 또는 `b_` 뒤에
+`role_unavailable`, `grant_check`, `unsafe_role`, `writer_missing`,
+`unexpected_writer` 중 하나가 붙습니다. 목록이 다르면 `managed_tables_mismatch`를
+표시합니다. 역할 이름은 레이블로 내보내지 않습니다.
+
+이 검사는 각 노드의 카탈로그를 서로 다른 시점에 읽습니다. 네트워크 격리나
+실제 쓰기의 성공을 보장하지 않습니다. SECURITY DEFINER 함수, 쓰기 가능한 뷰,
+행 보안 정책, 시퀀스, 데이터베이스 접속 및 인증 규칙, 복제 사용자와 다른
+데이터베이스, 관리 밖 테이블, 진행 중인 트랜잭션은 별도로 확인하세요. 논리
+복제는 양방향으로 유지됩니다. 상대 노드를 확인할 수 없는 상태에서 이 검사로
+다른 노드에 쓰기를 허용할 수 없습니다.
 
 ## 주기적으로 수집하기
 

@@ -34,6 +34,8 @@ Commands
   check       read-only replication health, exit 1 on degradation
                 --json | --prometheus
                 --max-lag-bytes N  fail above this WAL lag in either direction
+                --app-role NAME --writer a|b|none
+                                   audit application DML grants on both nodes
                 --timeout S        connection and statement timeout (default 5)
   status      replication state, lag, retained WAL, conflicts, tombstones
                 --json             machine-readable
@@ -742,7 +744,52 @@ gauge() {
     printf '# HELP %s %s\n# TYPE %s gauge\n' "$1" "$2" "$1"
 }
 
+# Check the login itself and roles it can assume. Privilege functions also
+# include PUBLIC and inherited grants. A column grant alone can permit DML.
+# No application SQL, role changes or data reads take place during a check.
+writer_rights() {
+    PGCONNECT_TIMEOUT="$timeout" q "$1" -w -v timeout="${timeout}s" -v app="$app_role" \
+        -v expected="$(node_num "$1")" 2>/dev/null <<'SQL'
+BEGIN READ ONLY;
+SET LOCAL search_path = pg_catalog;
+SET LOCAL statement_timeout TO :'timeout';
+WITH login AS (
+    SELECT oid, rolcanlogin FROM pg_roles WHERE rolname::text = :'app'
+), candidates AS (
+    SELECT r.*, (r.oid = l.oid) AS direct
+    FROM login l JOIN pg_roles r ON r.oid = l.oid OR pg_has_role(l.oid, r.oid, 'SET')
+), managed AS (
+    SELECT c.oid, c.relowner, c.relnamespace, n.nspname, c.relname
+    FROM pgduet.managed m JOIN pg_class c ON c.oid = m.rel
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+), grants AS (
+    SELECT r.direct,
+           has_any_column_privilege(r.oid, m.oid, 'INSERT, UPDATE')
+             OR has_table_privilege(r.oid, m.oid, 'DELETE') AS dml,
+           r.rolsuper OR r.rolcreaterole OR r.rolcreatedb OR r.rolreplication OR r.rolbypassrls
+             OR pg_has_role(r.oid, 'pg_write_all_data', 'USAGE')
+             OR pg_has_role(r.oid, m.relowner, 'USAGE')
+             OR has_schema_privilege(r.oid, m.relnamespace, 'CREATE')
+             OR has_table_privilege(r.oid, m.oid, 'TRUNCATE, TRIGGER') AS unsafe,
+           has_schema_privilege(r.oid, m.relnamespace, 'USAGE') AS visible
+    FROM candidates r CROSS JOIN managed m
+)
+SELECT CASE WHEN (SELECT rolcanlogin FROM login) THEN 1 ELSE 0 END,
+       CASE WHEN bool_or(unsafe) THEN 1 ELSE 0 END,
+       CASE WHEN bool_or(dml) THEN 1 ELSE 0 END,
+       CASE WHEN bool_and(dml AND visible) FILTER (WHERE direct) THEN 1 ELSE 0 END,
+       (SELECT md5(string_agg(json_build_array(nspname, relname)::text, ','
+                              ORDER BY nspname COLLATE "C", relname COLLATE "C")) FROM managed)
+FROM grants
+HAVING (SELECT node_id FROM pgduet.node) = :'expected'::integer
+   AND (SELECT count(*) FROM managed) = (SELECT count(*) FROM pgduet.managed)
+   AND EXISTS (SELECT FROM managed);
+COMMIT;
+SQL
+}
+
 cmd_check() {
+    local app_role="" writer="" rights login unsafe any_dml all_dml tables first_tables=""
     local fmt=text timeout=5 max_lag="" reasons="" a=false b=false node row identity sub publication triggers slot lag retained
     local max=0 held=0 complete=true healthy=true rc=0 metrics='{}' reason
     while [ $# -gt 0 ]; do
@@ -753,6 +800,13 @@ cmd_check() {
             --timeout)
                 [[ ${2:-} =~ ^[1-9][0-9]{0,2}$ ]] || die "check: --timeout needs 1 to 999 seconds"
                 timeout="$2"; shift 2 ;;
+            --app-role)
+                [[ -z $app_role && ${2:-} =~ ^[A-Za-z_][A-Za-z0-9_.-]{0,62}$ ]] ||
+                    die "check: --app-role needs one application role name"
+                app_role="$2"; shift 2 ;;
+            --writer)
+                [[ -z $writer && ${2:-} =~ ^(a|b|none)$ ]] || die "check: --writer needs a, b or none"
+                writer="$2"; shift 2 ;;
             --max-lag-bytes)
                 [[ ${2:-} =~ ^(0|[1-9][0-9]{0,17})$ ]] || die "check: --max-lag-bytes needs a nonnegative integer"
                 max_lag="$2"; shift 2 ;;
@@ -760,6 +814,9 @@ cmd_check() {
         esac
     done
 
+    if { [ -z "$writer" ] && [ -n "$app_role" ]; } || { [ -z "$app_role" ] && [ -n "$writer" ]; }; then
+        die "check: use --app-role and --writer together"
+    fi
     for node in a b; do
         if [ -z "$(dsn_of "$node")" ]; then
             reasons="$reasons ${node}_unconfigured"
@@ -783,6 +840,27 @@ cmd_check() {
         fi
         if [ "$lag" -gt "$max" ]; then max="$lag"; fi
         if [ "$retained" -gt "$held" ]; then held="$retained"; fi
+        if [ -n "$app_role" ]; then
+            if ! rights="$(writer_rights "$node")" || ! [[ $rights =~ ^([01]\|){4}[0-9a-f]{32}$ ]]; then
+                reasons="$reasons ${node}_grant_check"
+                continue
+            fi
+            IFS='|' read -r login unsafe any_dml all_dml tables <<< "$rights"
+            if [ -n "$first_tables" ] && [ "$first_tables" != "$tables" ]; then
+                reasons="$reasons managed_tables_mismatch"
+            fi
+            first_tables="$tables"
+            if [ "$login" != 1 ]; then
+                reasons="$reasons ${node}_role_unavailable"
+                continue
+            fi
+            if [ "$unsafe" = 1 ]; then reasons="$reasons ${node}_unsafe_role"; fi
+            if [ "$writer" = "$node" ]; then
+                if [ "$all_dml" != 1 ]; then reasons="$reasons ${node}_writer_missing"; fi
+            elif [ "$any_dml" = 1 ]; then
+                reasons="$reasons ${node}_unexpected_writer"
+            fi
+        fi
     done
     if [ "$complete" = true ]; then
         metrics="{\"lag_bytes\":$max,\"retained_wal_bytes\":$held}"

@@ -1,0 +1,86 @@
+{
+  "schema": 1,
+  "observations_by_run": [
+    {
+      "engine": "postgres",
+      "tool": "pgduet",
+      "guests": 2,
+      "os": "Rocky Linux 9.8",
+      "runtime": "rootless Podman 5.8.2",
+      "transport": "WireGuard",
+      "started": "2026-12-14T22:26:56+00:00",
+      "observations": [
+        {
+          "event": "freeze",
+          "insert_denied": [
+            "a",
+            "b"
+          ],
+          "writer": "none",
+          "healthy": true,
+          "verified": true
+        },
+        {
+          "event": "first_write",
+          "insert_denied": [
+            "b"
+          ],
+          "rows": [
+            1,
+            1
+          ],
+          "writer": "a",
+          "healthy": true,
+          "verified": true
+        },
+        {
+          "event": "incorrect_expectation",
+          "specified_writer": "b",
+          "actual_writer": "a",
+          "reported": [
+            "a_unexpected_writer",
+            "b_writer_missing"
+          ]
+        },
+        {
+          "event": "partition",
+          "health_exit": 1,
+          "insert_denied": [
+            "b"
+          ],
+          "old_writer_revoked": true,
+          "frozen_nodes": [
+            "a",
+            "b"
+          ],
+          "rows": [
+            1,
+            1
+          ]
+        },
+        {
+          "event": "reconnected",
+          "writer": "none",
+          "healthy": true,
+          "verified": true
+        },
+        {
+          "event": "operator_handoff",
+          "writer": "b",
+          "healthy": true,
+          "verified": true,
+          "insert_denied": [
+            "a"
+          ],
+          "rows": [
+            2,
+            2
+          ]
+        }
+      ],
+      "source_sha256": "5614d9d9c876019a280b51af55632ab7e4ede617375ddd036e573c2edf928c60",
+      "sql_sha256": "39d30cb50428571f2a17aa7d929df237e3c9d63f286787bb404be3c098654c68",
+      "finished": "2026-12-14T22:27:19+00:00"
+    }
+  ]
+}

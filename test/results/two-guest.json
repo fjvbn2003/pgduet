@@ -1,9 +1,9 @@
 {
-  "observed_at": "2026-12-14T16:22:45+00:00",
+  "observed_at": "2026-12-14T22:46:16+00:00",
   "steps": [
     {
       "phase": "connected",
-      "elapsed_ms": 898,
+      "elapsed_ms": 823,
       "a": "v1",
       "b": "v1",
       "check": {
@@ -23,7 +23,7 @@
     },
     {
       "phase": "partitioned",
-      "elapsed_ms": 4779,
+      "elapsed_ms": 4788,
       "a": "v2",
       "b": "v1",
       "check": {
@@ -42,7 +42,7 @@
     },
     {
       "phase": "reconnected",
-      "elapsed_ms": 5520,
+      "elapsed_ms": 5510,
       "a": "v2",
       "b": "v2",
       "check": {
@@ -62,11 +62,11 @@
     }
   ],
   "verified": true,
-  "duration_ms": 8146,
+  "duration_ms": 8038,
   "engine": "postgres",
   "tool": "pgduet",
   "source_sha256": {
-    "bin/pgduet": "470bea6f2157d7bd442cf4b45b58036daee835f9ac075146288ff79ef08db31a",
+    "bin/pgduet": "5614d9d9c876019a280b51af55632ab7e4ede617375ddd036e573c2edf928c60",
     "sql/pgduet.sql": "39d30cb50428571f2a17aa7d929df237e3c9d63f286787bb404be3c098654c68"
   },
   "image_tag": "docker.io/library/postgres:16",

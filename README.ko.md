@@ -2,9 +2,9 @@
 
 [![CI](https://github.com/fjvbn2003/pgduet/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/fjvbn2003/pgduet/actions/workflows/ci.yml)
 
-[English](README.md) · [빠른 시작](#빠른-시작) · [모니터링과 복구](docs/operations.ko.md) · [통신 단절 실험](https://github.com/fjvbn2003/duet-lab/blob/main/README.ko.md) · [두 VM 시험 결과](test/results/operations.md)
+[English](README.md) · [빠른 시작](#빠른-시작) · [모니터링과 복구](docs/operations.ko.md) · [통신 단절 실험](https://github.com/fjvbn2003/duet-lab/blob/main/README.ko.md) · [두 VM 시험 결과](test/results/operations.md) · [두 VM에서 앱 쓰기 권한 전환](test/results/application-writer.md#한국어)
 
-[데모 열기](https://fjvbn2003.github.io/duet-lab/) · [기여 안내](CONTRIBUTING.ko.md) · [브랜치 전략](BRANCHING.md#한국어)
+[데모 열기](https://fjvbn2003.github.io/duet-lab/?engine=postgres&lang=ko) · [백업 복원 실험](https://fjvbn2003.github.io/duet-lab/recovery.html?engine=postgres&lang=ko) · [12개 도구 비교](https://fjvbn2003.github.io/duet-lab/tools.html?tool=pgduet&lang=ko) · [기여 안내](CONTRIBUTING.ko.md) · [브랜치 전략](BRANCHING.md#한국어)
 
 **회선이 끊겨도 두 사업장의 PostgreSQL에서 계속 쓰기를 받습니다.** pgduet은
 양방향 논리 복제를 설정하고, 충돌을 행 단위로 해결하며, 반영되지 않은 행을
@@ -69,6 +69,12 @@ WAL 지연과 슬롯 상태, 구독 워커를 확인합니다. `status`는 기�
 bin/pgduet check --json
 bin/pgduet check --prometheus --max-lag-bytes 16777216
 ```
+
+애플리케이션의 쓰기 노드를 한 곳으로 지정했다면
+`bin/pgduet check --app-role orders_app --writer a --json`으로 두 노드의
+권한을 조회하세요. 계획된 전환 중 쓰기 권한을 모두 회수했을 때는
+`--writer none`으로 점검합니다. 명령은 권한을 변경하지 않습니다.
+[한계와 전환 순서](docs/operations.ko.md#애플리케이션-쓰기-노드-한-곳만-허용)를 확인하세요.
 
 정상은 종료 코드 0, 이상 감지는 1입니다. 위 기준값은 예시입니다.
 삭제 표식 보존 기간은 예상 가능한 최장 단절 시간과 복제가 따라잡는 시간을 합한 것보다 길게 잡고, `purge --dry-run`으로 먼저 건수를 확인합니다.

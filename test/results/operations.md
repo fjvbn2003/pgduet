@@ -45,7 +45,7 @@ between the two rigs](https://github.com/fjvbn2003/duet-lab/blob/main/docs/valid
 
 ### Additional database checks
 
-On Docker, the initialization and monitoring tests passed 62 checks on
+In an earlier Docker run, initialization and monitoring passed 62 checks on
 each of PostgreSQL 16, 17, 18 and 19. The dedicated role could read the
 metadata needed for monitoring. It could neither read the fixture's
 application table nor insert a heartbeat. A full mixed 16.16 / 19.0 run
@@ -58,6 +58,19 @@ test/run.sh t00
 ```
 
 Run the container tests only on a disposable host. [Version matrix](../../docs/versions.md).
+
+## One application writer
+
+[Application login tests](application-writer.md) · [Observations](application-writer.json)
+
+With the client routed to A we blocked traffic between the servers.
+An actual INSERT on B failed. We closed both writers, reconnected and
+verified both copies before opening only B. Both hosts then had two rows.
+
+The complete PostgreSQL 16.16 run passed 415 checks with eight skips
+for version-specific behavior. The writer fixture passed 26 checks.
+The initialization and writer fixtures together passed 46 checks on
+each of PostgreSQL 16, 17, 18 and 19.
 
 ## Rolling reboot
 

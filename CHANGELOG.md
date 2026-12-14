@@ -11,6 +11,10 @@
 
 ### Added
 
+- Audit application privileges with `check --app-role NAME --writer a|b|none`.
+  Include column, inherited and assumable grants and flag unsafe privileges.
+  Exercise the check with actual application logins in `test/t00_writer.sh`.
+
 - Read-only `check` with JSON schema 1, Prometheus gauges and per-probe timeouts.
   See the [operations guide](docs/operations.md) and [two-guest trial](test/results/operations.md).
 - Monitor both databases with metadata-only privileges. Detect broken

@@ -2,9 +2,9 @@
 
 [![CI](https://github.com/fjvbn2003/pgduet/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/fjvbn2003/pgduet/actions/workflows/ci.yml)
 
-[한국어](README.ko.md) · [Quick start](#quick-start) · [Monitoring and recovery](docs/operations.md) · [Network partition lab](https://github.com/fjvbn2003/duet-lab) · [Two-VM trial](test/results/operations.md)
+[한국어](README.ko.md) · [Quick start](#quick-start) · [Monitoring and recovery](docs/operations.md) · [Network partition lab](https://github.com/fjvbn2003/duet-lab) · [Two-VM trial](test/results/operations.md) · [Application writer handoff](test/results/application-writer.md)
 
-[Replay the outage](https://fjvbn2003.github.io/duet-lab/) · [Contribute](CONTRIBUTING.md) · [Branches](BRANCHING.md)
+[Replay the outage](https://fjvbn2003.github.io/duet-lab/?engine=postgres) · [Restore drill](https://fjvbn2003.github.io/duet-lab/recovery.html?engine=postgres) · [Compare 12 tools](https://fjvbn2003.github.io/duet-lab/tools.html?tool=pgduet) · [Contribute](CONTRIBUTING.md) · [Branches](BRANCHING.md)
 
 **Keep two PostgreSQL sites writable through a network outage.** pgduet
 sets up bidirectional logical replication, resolves competing changes a row
@@ -96,6 +96,11 @@ Use `check` for periodic, read-only monitoring of WAL lag, slot health and subsc
 bin/pgduet check --json
 bin/pgduet check --prometheus --max-lag-bytes 16777216
 ```
+
+For an application with one designated writer, use
+`bin/pgduet check --app-role orders_app --writer a --json`. Use `--writer none`
+to check a grant freeze before a planned handoff. This audits grants on
+both nodes and never changes them. See [limits and recovery order](docs/operations.md#one-application-writer).
 
 A healthy check exits 0. A degraded check exits 1. The threshold above is an example.
 Use `purge --dry-run` to preview retention counts. Keep tombstones longer than the longest plausible outage and catch-up combined.

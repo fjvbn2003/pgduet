@@ -1,6 +1,6 @@
 # Operating pgduet
 
-[Rolling reboot on two guests](../test/results/operations.md#rolling-reboot) · [Observations](../test/results/rolling-reboot.json)
+[Rolling reboot on two guests](../test/results/operations.md#rolling-reboot) · [Observations](../test/results/rolling-reboot.json) · [Application role observations](../test/results/application-writer.md)
 
 [한국어](operations.ko.md) · [Quick start](../README.md#quick-start) · [Security](../SECURITY.md)
 
@@ -46,6 +46,57 @@ GRANT SELECT ON pgduet.node, pgduet.managed TO pgduet_probe;
 ```
 
 The Docker tests run the probe under this role and confirm it cannot read the fixture's application rows or write a heartbeat. Check inherited privileges and catalog access in your environment. Use separate credentials for migrations, `verify` and `status`.
+
+## One application writer
+
+For an application which must write on just one side, use a dedicated
+login on both databases. Keep the replication and administration
+credentials out of the application. Run this read-only check with the
+monitoring account described above.
+
+```sh
+bin/pgduet check --app-role orders_app --writer a --json
+bin/pgduet check --app-role orders_app --writer none --json
+bin/pgduet check --app-role orders_app --writer b --prometheus
+```
+
+These are checks for three **different stages** of a planned handoff.
+They never change grants, route clients or promote a node.
+
+1. Verify the initial grants and replication health. Stop writers and
+   drain open transactions and pooled sessions. Isolate any other access.
+2. Revoke the application's write paths on A through your access management
+   process. Check `--writer none` and test that the real login cannot write
+   on either side. Wait for replication and run `verify --wait 60 --fk`.
+   Compare application acknowledgements against both copies.
+3. Grant the minimum required rights on B after operator review. Check
+   `--writer b`, test a rollback-only write as the application on both sides
+   and reopen only the B route. Recheck after migrations and role changes.
+
+Both endpoints must respond and have the expected node IDs and matching,
+nonempty managed table lists. The login must exist and be enabled on both
+nodes. On the designated side it must have schema usage and at least one
+effective INSERT, UPDATE or DELETE grant on every managed table. On the
+other side any such grant fails, including through PUBLIC, columns,
+inheritance and `SET ROLE`. `none` applies this last rule to both nodes.
+Both sides reject superuser, replication, role or database creation,
+BYPASSRLS, global data writing, table ownership, schema creation, TRIGGER
+or TRUNCATE powers. Check the [PostgreSQL privilege functions](https://www.postgresql.org/docs/16/functions-info.html#FUNCTIONS-INFO-ACCESS-TABLE)
+and [role membership](https://www.postgresql.org/docs/16/role-membership.html)
+when investigating a failed audit.
+
+The JSON `reasons` list and Prometheus fault labels identify each side
+with `a_` or `b_` and one of `role_unavailable`, `grant_check`,
+`unsafe_role`, `writer_missing` or `unexpected_writer`. Different table
+sets produce `managed_tables_mismatch`. Keep role names out of metric labels.
+
+This is a point-in-time catalog audit. The two reads are independent.
+It cannot prove network isolation or that every real write will succeed.
+Review executable functions (including SECURITY DEFINER), writable views,
+policies, sequence access, database CONNECT and login rules, replication
+users, other databases, non-managed tables and in-flight transactions
+separately. Logical replication is bidirectional. If one node is down,
+this check cannot authorize writes on the other one.
 
 ## Collect from a scheduler
 
