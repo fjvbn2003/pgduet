@@ -56,6 +56,26 @@ CREATE TABLE IF NOT EXISTS pgduet.tombstone (
 CREATE INDEX IF NOT EXISTS tombstone_key_idx ON pgduet.tombstone (tbl, pk, ts);
 CREATE INDEX IF NOT EXISTS tombstone_ts_idx  ON pgduet.tombstone (ts);
 
+-- A plan cached while this table fits on one page can rescan the growing
+-- table for every row in a single large transaction. Prefer the key index
+-- only for this lookup. Keep a fresh snapshot after any row-lock wait.
+CREATE OR REPLACE FUNCTION pgduet._latest_tombstone(p_tbl text, p_pk jsonb)
+RETURNS timestamptz
+LANGUAGE plpgsql VOLATILE STRICT
+SET search_path = pg_catalog, pg_temp
+SET enable_seqscan = off
+AS $fn$
+DECLARE
+    latest timestamptz;
+BEGIN
+    SELECT t.ts INTO latest
+    FROM pgduet.tombstone t
+    WHERE t.tbl = p_tbl AND t.pk = p_pk
+    ORDER BY t.ts DESC LIMIT 1;
+    RETURN latest;
+END $fn$;
+REVOKE ALL ON FUNCTION pgduet._latest_tombstone(text, jsonb) FROM PUBLIC;
+
 -- 7.13 used a per-key advisory lock held to commit here. A transaction that
 -- inserts or deletes many rows took one lock per row and ran out of shared
 -- lock memory ("out of shared memory" at 100,000 rows), so the lock is gone;
@@ -246,7 +266,7 @@ BEGIN
         -- in the unique index as usual (7.13)
         PERFORM 1 FROM %9$s t WHERE %10$s FOR KEY SHARE;
         n := pgduet.now();
-        SELECT max(ts) INTO tts FROM pgduet.tombstone WHERE tbl = %2$L AND pk = %3$s;
+        tts := pgduet._latest_tombstone(%2$L, %3$s);
         IF tts IS NOT NULL AND n <= tts THEN
             n := tts + interval '1 microsecond';
         END IF;
@@ -289,7 +309,7 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $body
 DECLARE
     tts timestamptz;
 BEGIN
-    SELECT max(ts) INTO tts FROM pgduet.tombstone WHERE tbl = %2$L AND pk = %3$s;
+    tts := pgduet._latest_tombstone(%2$L, %3$s);
     IF tts IS NOT NULL AND NEW.pgduet_born <= tts THEN
         INSERT INTO pgduet.conflict_log (tbl, pk, kind, resolution, local_ts, local_node, tomb_ts, lost_row)
         VALUES (%2$L, %3$s, 'insert_dead', 'discarded_local', NEW.pgduet_ts, NEW.pgduet_node, tts, to_jsonb(NEW));
@@ -312,7 +332,7 @@ BEGIN
         IF NEW.pgduet_born IS DISTINCT FROM OLD.pgduet_born THEN
             -- the change belongs to another incarnation than the one stored
             -- here; it is void if that incarnation has been deleted
-            SELECT max(ts) INTO tts FROM pgduet.tombstone WHERE tbl = %3$L AND pk = %4$s;
+            tts := pgduet._latest_tombstone(%3$L, %4$s);
             IF tts IS NOT NULL AND NEW.pgduet_born <= tts THEN
                 INSERT INTO pgduet.conflict_log (tbl, pk, kind, resolution, local_ts, local_node, remote_ts, remote_node, tomb_ts, lost_row)
                 VALUES (%3$L, %4$s, 'update_dead', 'kept_local', OLD.pgduet_ts, OLD.pgduet_node, NEW.pgduet_ts, NEW.pgduet_node, tts, to_jsonb(NEW));
@@ -333,7 +353,7 @@ BEGIN
         -- wait, and only then read the tombstones with a fresh snapshot
         SELECT * INTO o FROM %2$s t WHERE %6$s FOR UPDATE;
         had := FOUND;
-        SELECT max(ts) INTO tts FROM pgduet.tombstone WHERE tbl = %3$L AND pk = %4$s;
+        tts := pgduet._latest_tombstone(%3$L, %4$s);
         IF tts IS NOT NULL AND NEW.pgduet_born <= tts THEN
             INSERT INTO pgduet.conflict_log (tbl, pk, kind, resolution, remote_ts, remote_node, tomb_ts, lost_row)
             VALUES (%3$L, %4$s, 'insert_dead', 'discarded_remote', NEW.pgduet_ts, NEW.pgduet_node, tts, to_jsonb(NEW));
@@ -362,7 +382,7 @@ BEGIN
         IF current_setting('pgduet.bypass', true) = '1' THEN
             RETURN OLD;
         END IF;
-        SELECT max(ts) INTO tts FROM pgduet.tombstone WHERE tbl = %3$L AND pk = %5$s;
+        tts := pgduet._latest_tombstone(%3$L, %5$s);
         IF tts IS NOT NULL AND OLD.pgduet_born > tts THEN
             -- the delete was aimed at an earlier incarnation of this key
             INSERT INTO pgduet.conflict_log (tbl, pk, kind, resolution, local_ts, local_node, tomb_ts)

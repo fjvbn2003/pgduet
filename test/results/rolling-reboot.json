@@ -1,7 +1,7 @@
 {
   "engine": "postgres",
   "tool": "pgduet",
-  "started": "2026-12-14T22:43:53+00:00",
+  "started": "2026-12-14T23:19:53+00:00",
   "guests": 2,
   "os": "Rocky Linux 9.8",
   "runtime": "rootless Podman 5.8.2",
@@ -29,7 +29,7 @@
         "reasons": [],
         "metrics": {
           "lag_bytes": 0,
-          "retained_wal_bytes": 3592
+          "retained_wal_bytes": 3616
         }
       },
       "verified": true
@@ -55,7 +55,7 @@
         "reasons": [],
         "metrics": {
           "lag_bytes": 0,
-          "retained_wal_bytes": 176
+          "retained_wal_bytes": 5056
         }
       },
       "verified": true,
@@ -89,8 +89,8 @@
       "boot_id_changed": true
     }
   ],
-  "source_sha256": "5614d9d9c876019a280b51af55632ab7e4ede617375ddd036e573c2edf928c60",
-  "sql_sha256": "39d30cb50428571f2a17aa7d929df237e3c9d63f286787bb404be3c098654c68",
+  "source_sha256": "438bd781524e1e56d4de579c80004789c636ea86a7b430c99fc4c9f6b8d11101",
+  "sql_sha256": "73e2f8d2997e4a7db27a9dd887eb6ba6a2be1df23562d18233537dfeb23b0263",
   "quadlet_source": "fixture for an initialized PostgreSQL volume",
-  "finished": "2026-12-14T22:46:02+00:00"
+  "finished": "2026-12-14T23:21:20+00:00"
 }

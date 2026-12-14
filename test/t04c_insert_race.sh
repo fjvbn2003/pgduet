@@ -63,6 +63,34 @@ grep -q "shared memory" "$big_out" && fail "(c) the insert ran out of shared mem
 # the delete on B must see the rows: without this wait it can run before they
 # arrive and delete nothing (seen once on two VMs)
 converged "(c) the insert reached node B"
+# Cache a plan against a tiny, freshly analyzed table. A sequential scan
+# per deletion becomes quadratic as that same transaction adds tombstones.
+# Count actual scans in the transaction, independent of hardware or timing.
+if [ "$(sa "SHOW track_counts")" = on ]; then
+    indexed="$(sa "
+        BEGIN;
+        SET LOCAL enable_seqscan = on;
+        SET LOCAL plan_cache_mode = force_generic_plan;
+        SET LOCAL session_replication_role = replica;
+        INSERT INTO pgduet.tombstone
+         SELECT 'public.t04c_big', jsonb_build_object('id',id), clock_timestamp(), 2
+         FROM t04c_big WHERE id BETWEEN 1 AND 32;
+        ANALYZE pgduet.tombstone;
+        CREATE TEMP TABLE counters_before ON COMMIT DROP AS
+         SELECT seq_tup_read, idx_scan FROM pg_stat_xact_user_tables
+         WHERE relid = 'pgduet.tombstone'::regclass;
+        DELETE FROM t04c_big WHERE id BETWEEN 1 AND 32;
+        SELECT current_setting('enable_seqscan') = 'on'
+           AND s.seq_tup_read = b.seq_tup_read
+           AND s.idx_scan - b.idx_scan >= 32
+           AND NOT EXISTS (SELECT FROM t04c_big WHERE id BETWEEN 1 AND 32)
+         FROM pg_stat_xact_user_tables s CROSS JOIN counters_before b
+         WHERE s.relid = 'pgduet.tombstone'::regclass;
+        ROLLBACK;")"
+    eq "$indexed" t "(c) replica deletes use indexed tombstone lookups and restore planner settings"
+else
+    skip "(c) tombstone lookup statistics" "track_counts is disabled"
+fi
 sb "DELETE FROM t04c_big WHERE id % 2 = 0" > "$big_out" 2>&1
 eq "$?" 0 "(c) one transaction deleting 75,000 rows on the other node succeeds"
 converged "(c) after the big transactions"

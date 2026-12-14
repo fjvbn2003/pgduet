@@ -79,6 +79,7 @@ bin/pgduet verify --wait 60
 bin/pgduet ddl "ALTER TABLE orders ADD COLUMN note text"
 bin/pgduet conflicts --since '1 day'
 bin/pgduet purge --dry-run --tombstones '7 days'
+bin/pgduet upgrade --dry-run
 ```
 
 `init` checks both nodes first (version, `wal_level`, privileges, free slots
@@ -104,6 +105,11 @@ both nodes and never changes them. See [limits and recovery order](docs/operatio
 
 A healthy check exits 0. A degraded check exits 1. The threshold above is an example.
 Use `purge --dry-run` to preview retention counts. Keep tombstones longer than the longest plausible outage and catch-up combined.
+
+Before updating an installed pair, review the [preflight and partial
+commit procedure](docs/operations.md#upgrade-an-installed-pair). In a
+[reproducible 9,000-row delete](test/results/tombstone-plan.md), the new lookup
+reduced rows read by sequential scans from 40,900,500 to zero.
 
 See the [operations guide](docs/operations.md) for metrics and recovery steps.
 To try a partition on a disposable pair, run
@@ -346,7 +352,7 @@ reason. CI runs the suite on every supported version and on four mixed pairs
 
 | Test | Scenario |
 |---|---|
-| t00 | init: precheck, refusal of keyless tables, schema and data copy, sequence split |
+| t00 | init: precheck, refusal of keyless tables, schema and data copy, sequence split, application grants and partial upgrade handling |
 | t01 | different rows on each node; no loop (tuple counters and WAL stay still when idle) |
 | t02 | same row updated on both nodes while apart |
 | t03 | same key inserted on both nodes while apart; apply worker never fails |

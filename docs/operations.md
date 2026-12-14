@@ -127,6 +127,54 @@ bin/pgduet purge --dry-run --tombstones '30 days' --conflicts '90 days'
 
 Schedule one change at a time across the pair. A DDL change can succeed on only one side (exit 3). Inspect both schemas before retrying. Upgrade installed SQL objects with `bin/pgduet upgrade` during a maintenance window after taking backups to get the SQL-side retention checks.
 
+## Upgrade an installed pair
+
+Use this procedure for the pgduet SQL functions and generated triggers.
+An engine major-version upgrade has [different prerequisites](versions.md).
+For example, existing installations need the new function to avoid repeated
+table scans during [large deletes](../test/results/tombstone-plan.md).
+
+1. Back up both sites independently and test a restore. Compare the database,
+   host, role and intended pgduet node ID behind each DSN. Record the current
+   CLI and SQL revision. Review the new files together. Use one operator and
+   a maintenance window. Stop application writes, wait for active transactions
+   to finish and confirm that neither site has a writer.
+2. Run these checks on the installed pair. Substitute your application role
+   and verify that your administrative login owns the managed objects. The
+   preview checks both PostgreSQL versions, node IDs (A = 1, B = 2),
+   recovery mode and default read-only setting. It reads the managed table
+   counts. It skips migration SQL and trigger generation. It cannot establish
+   that every DDL permission, data value and lock will permit the upgrade.
+
+   ```sh
+   bin/pgduet check --app-role orders_app --writer none --json
+   bin/pgduet verify --wait 60 --fk
+   bin/pgduet upgrade --dry-run
+   ```
+
+3. With clean results and operator approval, run `bin/pgduet upgrade`. Keep
+   the checkout immutable throughout the operation. Use only the trusted SQL
+   that accompanies this revision. On each node the tool locks and rechecks
+   its identity, installs functions, regenerates triggers and refreshes
+   publications in one local transaction. The two commits are independent.
+
+   | Exit | Action |
+   | --- | --- |
+   | 0 | Confirm both installations, replication and data before enabling one writer. |
+   | 1 | Inspect the error and verify A's state. A failed preflight changes neither node. After a failed first commit attempt B is untouched. |
+   | 3 | A committed. The result on B is unconfirmed. Keep writes closed and inspect both installations. |
+
+4. After any error, resolve the cause, inspect each node's schema, triggers
+   and publications and rehearse the repair on a copy. Avoid downgrading one
+   side in isolation. Reapply the same reviewed release only after checking
+   its compatibility with the observed state. Run the first two checks again
+   after success. Test the real login on each side before admitting traffic.
+
+An SQL error during trigger regeneration rolls back that node's transaction.
+A lost connection during COMMIT can leave an uncertain result. See the
+[upgrade failure cases](../test/t00_upgrade.sh) and
+[two-host upgrade record](../test/results/tombstone-plan.json).
+
 ## Rehearse first
 
 Run `./duet-lab run postgres --report report.html` inside [Duet Lab](https://github.com/fjvbn2003/duet-lab) to see a disposable pair disconnect, disagree and converge. This rehearsal creates its own Docker containers and uses no production addresses.

@@ -56,6 +56,7 @@ bin/pgduet verify --wait 60
 bin/pgduet ddl "ALTER TABLE orders ADD COLUMN note text"
 bin/pgduet conflicts --since '1 day'
 bin/pgduet purge --dry-run --tombstones '7 days'
+bin/pgduet upgrade --dry-run
 ```
 
 `init` 은 먼저 두 노드를 점검합니다(판, `wal_level`, 권한, 남은 슬롯과 작업자 수, 기존 구독). 점검 하나라도 실패하거나 고른 테이블에 기본 키가 없으면 아무것도 바꾸지 않고 멈춥니다. 관리 대상 테이블마다 `pgduet_ts`, `pgduet_node`, `pgduet_born` 세 열과 트리거 네 개가 추가됩니다([설계 노트](docs/design.md)).
@@ -78,6 +79,10 @@ bin/pgduet check --prometheus --max-lag-bytes 16777216
 
 정상은 종료 코드 0, 이상 감지는 1입니다. 위 기준값은 예시입니다.
 삭제 표식 보존 기간은 예상 가능한 최장 단절 시간과 복제가 따라잡는 시간을 합한 것보다 길게 잡고, `purge --dry-run`으로 먼저 건수를 확인합니다.
+
+기존 설치를 갱신할 때는 [두 노드의 사전 점검과 부분 실패 처리](docs/operations.ko.md#기존-설치-업그레이드)를
+먼저 확인하세요. [대량 삭제 시험](test/results/tombstone-plan.md#한국어)에서는
+삭제 9천 건을 처리하며 순차 조회로 읽은 행이 40,900,500건에서 0건으로 줄었습니다.
 
 [운영 가이드](docs/operations.ko.md)에서 지표와 복구 순서를 확인하거나
 [Duet Lab](https://github.com/fjvbn2003/duet-lab/blob/main/README.ko.md)에서
@@ -236,7 +241,7 @@ bin/pgduet check --prometheus --max-lag-bytes 16777216
 
 | 시험 | 시나리오 |
 |---|---|
-| t00 | init: 사전 점검, 기본 키 없는 테이블 거부, 스키마와 자료 복사, 시퀀스 나누기 |
+| t00 | init: 사전 점검, 기본 키 없는 테이블 거부, 스키마와 자료 복사, 시퀀스 나누기, 쓰기 권한과 업그레이드 중단·부분 반영 |
 | t01 | 노드마다 다른 행을 씀, 되돌이 없음(유휴 상태에서 튜플 카운터와 WAL 이 움직이지 않음) |
 | t02 | 단절 중 양쪽에서 같은 행을 갱신함 |
 | t03 | 단절 중 양쪽에서 같은 키를 삽입함, 적용 작업자가 한 번도 실패하지 않음 |

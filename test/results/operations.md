@@ -67,10 +67,20 @@ With the client routed to A we blocked traffic between the servers.
 An actual INSERT on B failed. We closed both writers, reconnected and
 verified both copies before opening only B. Both hosts then had two rows.
 
-The complete PostgreSQL 16.16 run passed 415 checks with eight skips
-for version-specific behavior. The writer fixture passed 26 checks.
-The initialization and writer fixtures together passed 46 checks on
-each of PostgreSQL 16, 17, 18 and 19.
+## Large transactions and a SQL upgrade
+
+[Access patterns and timing](tombstone-plan.md) · [Raw measurements](tombstone-plan.json)
+
+In the application login drill we used the previous SQL through the
+partition. With writes closed and the link restored, we previewed the
+upgrade, applied it and checked grants again. After the handoff we
+inserted 150,000 rows on B and deleted half. Both databases retained
+the two original rows plus the same 75,000 new rows.
+
+The Docker suite passed 429 checks on 16.16 with eight version-specific
+skips. A mixed pair running 17.12 and 18.7 passed 439 checks with three skips. We also ran
+the 33 initialization and upgrade checks on 16.16 with 19.0 and on
+two 19.0 servers.
 
 ## Rolling reboot
 

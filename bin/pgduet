@@ -58,6 +58,7 @@ Commands
                 --dry-run          count eligible rows without writing or waiting
                 --force            purge even if replication is not caught up
   upgrade     reinstall the SQL objects and regenerate the per-table triggers
+                --dry-run          check both installed node IDs without executing the migration
   teardown    stop replication and remove triggers
                 --purge            also drop the pgduet_* columns and the pgduet schema
                 --yes              do not ask
@@ -73,7 +74,7 @@ Passwords: use PGPASSFILE / ~/.pgpass. Do not put them on the command line.
 PostgreSQL 16 or later on both nodes; the two nodes may run different major
 versions (docs/versions.md). init refuses older servers.
 
-Exit status: 0 ok, 1 error, 2 verify found a difference, 3 ddl applied on one node only.
+Exit status: 0 ok, 1 error, 2 verify found a difference, 3 ddl or upgrade confirmed on A only.
 EOF
 }
 
@@ -1174,13 +1175,72 @@ EOF
     done
 }
 
+# Upgrade only an existing pair. Reject missing or swapped endpoints before
+# modifying either node. The preview never submits the SQL file to psql.
+upgrade_preflight() {
+    local node="$1" count
+    count="$(q "$node" -v expected="$(node_num "$node")" <<'EOF'
+BEGIN READ ONLY;
+SELECT CASE WHEN (SELECT node_id FROM pgduet.node) = :'expected'::int
+             AND NOT pg_is_in_recovery()
+             AND current_setting('default_transaction_read_only') = 'off'
+            THEN count(*) END
+FROM pgduet.managed;
+COMMIT;
+EOF
+)" || die "upgrade: cannot read the installation on node $node"
+    valid_uint "$count" || die "upgrade: node $node has the wrong identity or cannot accept changes"
+    info "node $node: confirmed ID $(node_num "$node"), $count managed tables"
+}
+
+upgrade_node() {
+    local node="$1"
+    # Send COMMIT only after a complete read. A failed refresh must also
+    # roll back the preceding definitions on this node.
+    {
+        cat <<'EOF' || return 1
+BEGIN;
+LOCK TABLE pgduet.node IN SHARE ROW EXCLUSIVE MODE NOWAIT;
+SELECT set_config('pgduet.expected_node', :'expected', true);
+DO $guard$
+BEGIN
+    IF (SELECT node_id FROM pgduet.node) IS DISTINCT FROM current_setting('pgduet.expected_node')::int THEN
+        RAISE EXCEPTION 'pgduet: node identity changed after preflight';
+    END IF;
+END $guard$;
+EOF
+        cat "$SQL_FILE" || return 1
+        cat <<'EOF'
+
+SELECT pgduet.refresh_table(rel) FROM pgduet.managed;
+SELECT pgduet.ensure_publications();
+COMMIT;
+EOF
+    } | q "$node" -v expected="$(node_num "$node")" >/dev/null
+}
+
 cmd_upgrade() {
-    local n
-    for n in a b; do
-        install_sql "$n"
-        echo "SELECT pgduet.refresh_table(rel) FROM pgduet.managed; SELECT pgduet.ensure_publications();" | q "$n" >/dev/null
-        info "node $n: pgduet $(echo "SELECT pgduet.version();" | q "$n")"
-    done
+    local preview=0
+    if [ "$#" = 1 ] && [ "$1" = --dry-run ]; then
+        preview=1
+    elif [ "$#" != 0 ]; then
+        die "upgrade takes only an optional --dry-run"
+    fi
+    [ -f "$SQL_FILE" ] && [ -r "$SQL_FILE" ] && [ -s "$SQL_FILE" ] || die "upgrade requires a readable, non-empty SQL file"
+    check_versions
+    upgrade_preflight a
+    upgrade_preflight b
+    if [ "$preview" = 1 ]; then
+        info "preview only: checked both targets. SQL and trigger regeneration have not run"
+        return 0
+    fi
+    upgrade_node a || die "upgrade: cannot confirm commit on A. B was not attempted. Inspect A before retrying"
+    info "node a: upgrade committed"
+    if ! upgrade_node b; then
+        warn "upgrade committed on A. Cannot confirm B. Keep writers paused and inspect both nodes before retrying"
+        exit 3
+    fi
+    info "node b: upgrade committed"
 }
 
 cmd_teardown() {

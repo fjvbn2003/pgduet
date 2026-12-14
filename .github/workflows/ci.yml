@@ -92,6 +92,10 @@ jobs:
             docker image inspect "postgres:$v" --format '{{.Id}} {{index .RepoDigests 0}}'
           done
 
+      - name: Check tombstone lookup work inside a growing transaction
+        if: matrix.a == matrix.b && matrix.a != '15'
+        run: test/tombstone-plan.sh "$PGDUET_PG_VERSION" 9000
+
       - name: Run the tests (Docker mode)
         # KEEP=1 leaves the two containers running so that their server logs
         # can be collected when a test fails.

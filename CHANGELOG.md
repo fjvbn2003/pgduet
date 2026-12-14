@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+### Large deletes and upgrades
+
+- Keep the latest tombstone lookup on the existing key index when a tiny
+  table grows in a single transaction. [Reproduce the scan counts](test/results/tombstone-plan.md).
+- Implement `upgrade --dry-run`. Earlier versions ignored extra options to
+  `upgrade` and could run the migration. Use the updated CLI for the preview.
+- Check both installed node identities before changing either. Commit
+  definitions, triggers and publications together per node. Exit 3 when
+  A committed and B's result is uncertain. See the [maintenance procedure](docs/operations.md#upgrade-an-installed-pair).
+
 - Refuse reserved Docker names already in use. Clean up test resources by their
   per-run labels and full IDs, including the low-privilege and WAL fixtures.
 - Use the shared psql helpers for the WAL fixture on older ShellCheck versions.
