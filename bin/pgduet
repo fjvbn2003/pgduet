@@ -42,8 +42,9 @@ Commands
                 --no-probe         do not send a heartbeat first
   conflicts   show the conflict log
                 --node a|b  --limit N (default 50)  --since INTERVAL  --table T  --json
-  verify      compare row counts and content hashes of every managed table
+  verify      compare columns, primary keys and content hashes of every managed table
                 --wait S           first wait up to S seconds for replication to catch up
+                --require-table T  require schema.table in the comparison, repeatable
                 --diff             list differing keys of mismatching tables (max 20 each)
                 --fk               also count foreign-key orphans on both nodes
   wait        wait until each node has applied everything the other has written
@@ -471,18 +472,32 @@ EOF
     done
 }
 
-# wait until node $2 has applied everything node $1 committed before now
+# Wait for the actual new heartbeat. A restored sequence can repeat numbers
+# which are already present in the other database. The sender's xmin is
+# meaningful only in its own transaction. Compare the transmitted ts on receipt.
 wait_one_way() {
-    local from="$1" to="$2" limit="$3" seq waited=0 ok
-    seq="$(q "$from" <<'EOF'
-SELECT pgduet.beat();
+    local from="$1" to="$2" limit=$((10#$3)) marker seq stamp waited=0 ok origin receiver
+    origin="$(node_num "$from")"; receiver="$(node_num "$to")"
+    marker="$(q "$from" -v origin="$origin" <<'EOF'
+BEGIN;
+SET LOCAL row_security = off;
+SELECT pgduet.beat() AS sent WHERE (SELECT node_id FROM pgduet.node) = :'origin'::int \gset
+SELECT seq::text || '|' || extract(epoch FROM ts)::text
+FROM pgduet.heartbeat
+WHERE node = :'origin'::int AND seq = :'sent'::bigint AND xmin = pg_current_xact_id()::xid;
+COMMIT;
 EOF
-)"
+)" || return 1
+    [[ $marker =~ ^[0-9]+\|[0-9]+[.][0-9]+$ ]] || return 1
+    IFS='|' read -r seq stamp <<< "$marker"
     while :; do
-        ok="$(q "$to" -v s="$seq" <<'EOF'
-SELECT pgduet.peer_seq() >= :'s'::bigint;
+        ok="$(q "$to" -v origin="$origin" -v receiver="$receiver" -v s="$seq" -v stamp="$stamp" <<'EOF'
+SET row_security = off;
+SELECT (SELECT node_id FROM pgduet.node) = :'receiver'::int AND count(*) = 1
+FROM pgduet.heartbeat
+WHERE node = :'origin'::int AND seq = :'s'::bigint AND extract(epoch FROM ts) = :'stamp'::numeric;
 EOF
-)"
+)" || return 1
         [ "$ok" = "t" ] && return 0
         [ "$waited" -ge "$((limit * 5))" ] && return 1
         sleep 0.2; waited=$((waited + 1))
@@ -490,16 +505,21 @@ EOF
 }
 
 wait_sync() {
-    local limit="$1"
+    local limit="$1" node id
+    # Check both targets before allowing the first heartbeat write.
+    for node in a b; do
+        id="$(q "$node" <<'EOF'
+SET row_security = off;
+SELECT node_id FROM pgduet.node;
+EOF
+)" || return 1
+        if [ "$id" != "$(node_num "$node")" ]; then
+            warn "unexpected node ID on $node. Check both endpoints"
+            return 1
+        fi
+    done
     wait_one_way a b "$limit" || return 1
     wait_one_way b a "$limit" || return 1
-}
-
-managed_tables() {
-    q "$1" <<'EOF'
-SELECT format('%I.%I', n.nspname, c.relname)
-FROM pgduet.managed m JOIN pg_class c ON c.oid = m.rel JOIN pg_namespace n ON n.oid = c.relnamespace ORDER BY 1;
-EOF
 }
 
 # -------------------------------------------------------------- commands ----
@@ -969,7 +989,7 @@ EOF
 }
 
 # the settings every comparison runs under, so text output is the same on both nodes
-VERIFY_SET="SET TimeZone = 'UTC'; SET DateStyle = 'ISO, YMD'; SET IntervalStyle = 'postgres'; SET extra_float_digits = 3; SET bytea_output = 'hex';"
+VERIFY_SET="SET row_security = off; SET TimeZone = 'UTC'; SET DateStyle = 'ISO, YMD'; SET IntervalStyle = 'postgres'; SET extra_float_digits = 3; SET bytea_output = 'hex';"
 
 # Keep the EXIT trap local. Read comm to EOF even when only printing 20
 # keys: an early reader exit sends SIGPIPE upstream and masks exit code 2.
@@ -983,44 +1003,129 @@ diff_keys() (
     LC_ALL=C comm -13 "$tmp/a" "$tmp/b" | sed -n '1,20{s/ [0-9a-f]*$//;s/^/   only or different on B: /;p;}'
 )
 
+# Each node supplies one consistent snapshot. An application still needs a
+# quiet period across the two independent transactions.
+verify_snapshot() {
+    local node="$1"
+    {
+        echo "$VERIFY_SET"
+        cat <<'SQL'
+BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
+SET LOCAL search_path = pg_catalog;
+SELECT set_config('pgduet.verify_node', :'expected', true) AS expected_node \gset
+DO $verify$
+BEGIN
+    IF (SELECT node_id FROM pgduet.node) IS DISTINCT FROM current_setting('pgduet.verify_node')::int THEN
+        RAISE EXCEPTION 'pgduet: unexpected node ID. Check the A and B endpoints';
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pgduet.managed) THEN
+        RAISE EXCEPTION 'pgduet: no managed tables to compare';
+    END IF;
+    IF EXISTS (
+        SELECT FROM pgduet.managed m
+        LEFT JOIN pg_class c ON c.oid = m.rel
+        WHERE c.relkind IS DISTINCT FROM 'r'
+           OR NOT EXISTS (SELECT FROM pg_index i WHERE i.indrelid = m.rel AND i.indisprimary AND i.indisvalid)
+    ) THEN
+        RAISE EXCEPTION 'pgduet: missing managed table or primary key';
+    END IF;
+END
+$verify$;
+
+-- Use logical names, never compare catalog OIDs between installations.
+-- Include primary key order and every live column, even on empty tables.
+SELECT format('%I.%I', n.nspname, c.relname),
+       encode(sha256(convert_to(jsonb_build_array(
+         (SELECT jsonb_agg(jsonb_build_array(
+                     a.attname, format_type(a.atttypid, a.atttypmod), a.attndims,
+                     a.attnotnull, a.attidentity, a.attgenerated, a.attcollation::regcollation::text)
+                   ORDER BY a.attname COLLATE "C")
+          FROM pg_attribute a WHERE a.attrelid = m.rel AND a.attnum > 0 AND NOT a.attisdropped),
+         (SELECT jsonb_agg(attname ORDER BY ord) FROM pgduet._pk_columns(m.rel))
+       )::text, 'UTF8')), 'hex'),
+       h.n, h.hash
+FROM pgduet.managed m
+JOIN pg_class c ON c.oid = m.rel
+JOIN pg_namespace n ON n.oid = c.relnamespace
+CROSS JOIN LATERAL pgduet.table_hash(m.rel) AS h
+ORDER BY n.nspname COLLATE "C", c.relname COLLATE "C";
+COMMIT;
+SQL
+    } | q "$node" -F '|' -v expected="$(node_num "$node")"
+}
+
+# Preserve decimal sums verbatim. They may exceed an awk number's precision.
+# A missing side leaves three empty fields. Keep one line per managed table.
+join_snapshots() {
+    printf '%s\n\n%s\n' "$1" "$2" | LC_ALL=C awk -F'|' '
+        BEGIN { side=0 }
+        !NF { side++; next }
+        NF != 4 || length($2) != 64 || $2 !~ /^[a-f0-9]+$/ || $3 !~ /^[0-9]+$/ || $4 !~ /^[0-9]+$/ { exit 1 }
+        !seen[$1]++ { names[++count]=$1 }
+        {
+            if ((side SUBSEP $1) in data) exit 1
+            data[side,$1]=$2 "|" $3 "|" $4
+        }
+        END {
+            for (i=1; i<=count; i++) {
+                t=names[i]
+                print t "|" (data[0,t] ? data[0,t] : "||") "|" (data[1,t] ? data[1,t] : "||")
+            }
+        }'
+}
+
 cmd_verify() {
-    local wait_s="" diff=0 fk=0
+    local wait_s="" diff=0 fk=0 required="" expected
     while [ $# -gt 0 ]; do
         case "$1" in
-            --wait) wait_s="${2:-}"; shift 2 ;;
+            --wait)
+                valid_uint "${2:-}" || die "verify: --wait must be a number of seconds"
+                wait_s="$2"; shift 2 ;;
+            --require-table)
+                valid_table "${2:-}" && [[ $2 == *.* ]] || die "verify: --require-table needs schema.table"
+                required="$required $2"; shift 2 ;;
             --diff) diff=1; shift ;;
             --fk) fk=1; shift ;;
             *) die "verify: unknown option $1" ;;
         esac
     done
     if [ -n "$wait_s" ]; then
-        valid_uint "$wait_s" || die "verify: --wait must be a number of seconds"
         wait_sync "$wait_s" || die "replication did not catch up within ${wait_s}s; not comparing"
     fi
-    local ta tb t ha hb rc=0
-    ta="$(managed_tables a)"; tb="$(managed_tables b)"
-    if [ "$ta" != "$tb" ]; then
-        printf 'DIFF   managed table lists differ\n   A: %s\n   B: %s\n' "$(echo $ta)" "$(echo $tb)"
-        rc=2
-    fi
-    for t in $ta; do
-        case " $(echo $tb) " in *" $t "*) ;; *) continue ;; esac
-        ha="$( { echo "$VERIFY_SET"; echo "SELECT n || ' rows, hash ' || hash FROM pgduet.table_hash(:'t'::regclass);"; } | q a -v t="$t")"
-        hb="$( { echo "$VERIFY_SET"; echo "SELECT n || ' rows, hash ' || hash FROM pgduet.table_hash(:'t'::regclass);"; } | q b -v t="$t")"
-        if [ "$ha" = "$hb" ]; then
-            printf 'OK     %s  %s\n' "$t" "$ha"
-        else
-            printf 'DIFF   %s\n   A: %s\n   B: %s\n' "$t" "$ha" "$hb"
-            rc=2
-            if [ "$diff" = 1 ]; then
-                diff_keys "$t"
-            fi
-        fi
+    local left right pairs t shape_a rows_a sum_a shape_b rows_b sum_b side rc=0
+    left="$(verify_snapshot a)" || die "verify: cannot read all managed tables on A"
+    right="$(verify_snapshot b)" || die "verify: cannot read all managed tables on B"
+    [ -n "$left" ] && [ -n "$right" ] || die "verify: no rows in the managed inventory"
+    pairs="$(join_snapshots "$left" "$right")" || die "verify: invalid managed inventory"
+    # This is a minimum coverage list, never a filter. Names are single
+    # words validated above. Matches must include the field boundary.
+    for expected in $required; do
+        case $'\n'"$pairs" in
+            *$'\n'"$expected|"*) ;;
+            *) die "verify: required table $expected is missing from both managed lists" ;;
+        esac
     done
+    while IFS='|' read -r t shape_a rows_a sum_a shape_b rows_b sum_b; do
+        valid_table "$t" || die "verify: unsupported managed table name"
+        if [ -z "$shape_a" ] || [ -z "$shape_b" ]; then
+            if [ -z "$shape_b" ]; then side=A; else side=B; fi
+            printf 'DIFF   %s  managed only on %s\n' "$t" "$side"
+            rc=2
+        elif [ "$shape_a" != "$shape_b" ]; then
+            printf 'DIFF   %s  columns or primary key differ\n' "$t"
+            rc=2
+        elif [ "$rows_a" = "$rows_b" ] && [ "$sum_a" = "$sum_b" ]; then
+            printf 'OK     %s  %s rows, hash %s\n' "$t" "$rows_a" "$sum_a"
+        else
+            printf 'DIFF   %s\n   A: %s rows, hash %s\n   B: %s rows, hash %s\n' "$t" "$rows_a" "$sum_a" "$rows_b" "$sum_b"
+            rc=2
+            if [ "$diff" = 1 ]; then diff_keys "$t"; fi
+        fi
+    done <<< "$pairs"
     if [ "$fk" = 1 ]; then
         local n o
         for n in a b; do
-            o="$(echo "SELECT format('%s on %s -> %s: %s orphan(s)', constraint_name, child, parent, orphans) FROM pgduet.check_fk() WHERE orphans > 0;" | q "$n")"
+            o="$(echo "$VERIFY_SET SELECT format('%s on %s -> %s: %s orphan(s)', constraint_name, child, parent, orphans) FROM pgduet.check_fk() WHERE orphans > 0;" | q "$n")"
             if [ -n "$o" ]; then
                 printf 'ORPHAN node %s\n%s\n' "$n" "$(printf '%s\n' "$o" | sed 's/^/   /')"
                 rc=2

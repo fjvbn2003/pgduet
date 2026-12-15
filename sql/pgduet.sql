@@ -246,12 +246,21 @@ BEGIN
       AND a.attlen = -1 AND a.attstorage IN ('x', 'e')
       AND a.attname NOT IN (SELECT attname FROM pgduet._pk_columns(p_rel));
 
+    -- All three triggers look up a single complete primary key. The
+    -- FOR KEY SHARE and FOR UPDATE plans can otherwise keep scanning the
+    -- whole table for every new key in the first large INSERT after ANALYZE
+    -- saw only a few rows. Prefer the index while the trigger runs, leaving
+    -- the caller's settings, row locks and visibility rules intact.
+
     -- Local writes (fires in the default "origin" role only, so never during
     -- replication apply). SECURITY DEFINER because ordinary writers must not
     -- be able to forge tombstones; search_path is pinned for the same reason.
     EXECUTE format($gen$
 CREATE OR REPLACE FUNCTION %1$s() RETURNS trigger
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $body$
+LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp
+SET enable_seqscan = off
+AS $body$
 DECLARE
     n   timestamptz := pgduet.now();
     tts timestamptz;
@@ -305,7 +314,10 @@ $gen$, v_lfn, v_qname, v_keynew, v_keyold, v_pknew, v_pkold, v_node, coalesce(v_
     -- transaction and is resolved by the apply trigger.
     EXECUTE format($gen$
 CREATE OR REPLACE FUNCTION %1$s() RETURNS trigger
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $body$
+LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp
+SET enable_seqscan = off
+AS $body$
 DECLARE
     tts timestamptz;
 BEGIN
@@ -322,7 +334,10 @@ $gen$, v_xfn, v_qname, v_keynew, v_qname, v_match);
     -- Replication apply (ENABLE REPLICA: fires only in the apply worker).
     EXECUTE format($gen$
 CREATE OR REPLACE FUNCTION %1$s() RETURNS trigger
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $body$
+LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp
+SET enable_seqscan = off
+AS $body$
 DECLARE
     o     %2$s%%ROWTYPE;
     had   boolean;

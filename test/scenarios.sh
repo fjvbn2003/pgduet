@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Failure and operations scenarios on two real servers (dsn mode only).
 #
-#   PGDUET_MODE=dsn PGDUET_B_SH="ssh user@node-b" test/scenarios.sh [s1 s2 ...]
+#   PGDUET_MODE=dsn PGDUET_TEST_DISPOSABLE=yes PGDUET_B_SH="ssh user@node-b" test/scenarios.sh [s1 s2 ...]
 #
 # Every scenario runs a write load and, while something goes wrong, a probe that
 # writes one row per node every half second. It records:

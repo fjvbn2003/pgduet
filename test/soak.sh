@@ -5,7 +5,7 @@
 # use, pg_wal size, database size, slot lag and retained WAL, tombstones and
 # conflicts. The question it answers: does anything only ever grow?
 #
-#   PGDUET_MODE=dsn PGDUET_B_SH="ssh user@node-b" test/soak.sh
+#   PGDUET_MODE=dsn PGDUET_TEST_DISPOSABLE=yes PGDUET_B_SH="ssh user@node-b" test/soak.sh
 #   SOAK_RATE (transactions per second per node, default 200)  SOAK_CLIENTS (4)
 #   SOAK_KEYS (key range both nodes write, default 20000)  SOAK_OUT (test/.soak)
 . "$(dirname "$0")/lib.sh"

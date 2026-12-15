@@ -56,6 +56,20 @@ sboth "DROP TRIGGER zzzz_pause ON t04c"
 # (c) big transactions: 150,000 new keys in one INSERT, then 75,000 deletes in
 #     one DELETE (default max_locks_per_transaction = 64)
 pgduet ddl "CREATE TABLE t04c_big (id int PRIMARY KEY, v text)" 2>/dev/null
+# A plan cached before a bulk insert can scan all earlier rows for every
+# new key. Start each role with a separate freshly analyzed two-row table.
+if [ "$(sa "SHOW track_counts")" = on ]; then
+    if probe="$(cat "$TEST_DIR/insert-plan.sql")" && [ -n "$probe" ]; then
+        for side in origin replica; do
+            sa "SET probe.side = '$side'; SET probe.rows = '9000'; $probe" >/dev/null
+            eq "$?" 0 "(c) $side inserts use indexed key lookups and restore planner settings"
+        done
+    else
+        fail "(c) cannot load the indexed insert test"
+    fi
+else
+    skip "(c) insert lookup statistics" "track_counts is disabled"
+fi
 big_out="$(mktemp "${TMPDIR:-/tmp}/t04c.XXXXXX")"
 sa "INSERT INTO t04c_big SELECT g, 'big' FROM generate_series(1, 150000) g" > "$big_out" 2>&1
 eq "$?" 0 "(c) one transaction inserting 150,000 rows succeeds"

@@ -8,7 +8,7 @@
 #   pgduet           pgduet, same disjoint keys (the cost of pgduet itself)
 #   pgduet_conflict  pgduet, both nodes write the SAME keys (conflicts resolved)
 #
-#   PGDUET_MODE=dsn test/load.sh
+#   PGDUET_MODE=dsn PGDUET_TEST_DISPOSABLE=yes test/load.sh
 #
 # Needs dsn mode with PGDUET_A_SH / PGDUET_B_SH: each node runs its own pgbench
 # locally as OS user postgres over the unix socket, so no client pays a network

@@ -164,7 +164,8 @@ wait_until 20 _slot_idle sb || note "B's slot stayed active"
 j="$(pgduet status --json --no-probe 2>/dev/null)"
 for n in a b; do
     if [ "$(ver_of "$n")" -ge 17 ]; then
-        eq "$(jhas "$j" "{$n,slot}" inactive_since)" t "node $n (PostgreSQL $(ver_of "$n")): status shows since when the idle slot is inactive"
+        slot_path="{$n,slot}"
+        eq "$(jhas "$j" "$slot_path" inactive_since)" t "node $n (PostgreSQL $(ver_of "$n")): status shows since when the idle slot is inactive"
     else
         skip "node $n: status shows since when the idle slot is inactive" "pg_replication_slots.inactive_since was added in PostgreSQL 17; node $n runs $(ver_of "$n")"
     fi
@@ -190,12 +191,14 @@ j="$(pgduet status --json 2>/dev/null)"
 out="$(pgduet status 2>&1)"
 want=0
 for n in a b; do
+    # Bash 3.2 expands the braces when the path is nested in "$(...)".
+    stats_path="{$n,subscription,stats}"
     if [ "$(ver_of "$n")" -ge 18 ]; then
         want=$((want + 1))
-        eq "$(jhas "$j" "{$n,subscription,stats}" confl_insert_exists)" t "node $n (PostgreSQL $(ver_of "$n")): status --json carries the server's conflict counters"
+        eq "$(jhas "$j" "$stats_path" confl_insert_exists)" t "node $n (PostgreSQL $(ver_of "$n")): status --json carries the server's conflict counters"
         note "node $n server counters after the conflicts above: $(sa "SELECT string_agg(key || '=' || value, ' ' ORDER BY key) FROM jsonb_each_text((\$j\$$j\$j\$::jsonb) #> '{$n,subscription,stats}') WHERE key LIKE 'confl%'")"
     else
-        eq "$(jhas "$j" "{$n,subscription,stats}" confl_insert_exists)" f "node $n (PostgreSQL $(ver_of "$n")): no server conflict counters, as expected before 18"
+        eq "$(jhas "$j" "$stats_path" confl_insert_exists)" f "node $n (PostgreSQL $(ver_of "$n")): no server conflict counters, as expected before 18"
         skip "node $n: status shows the server's conflict counters" "pg_stat_subscription_stats has no confl_* columns before PostgreSQL 18; node $n runs $(ver_of "$n")"
     fi
 done
@@ -213,7 +216,8 @@ for n in a b; do
         skip "node $n: status warns when idle_replication_slot_timeout is set" "the check changes a server setting; it runs in docker mode only"
         continue
     fi
-    eq "$(jhas "$j" "{$n,settings}" idle_replication_slot_timeout)" t "node $n: status --json carries idle_replication_slot_timeout"
+    settings_path="{$n,settings}"
+    eq "$(jhas "$j" "$settings_path" idle_replication_slot_timeout)" t "node $n: status --json carries idle_replication_slot_timeout"
     s_of "$n" "ALTER SYSTEM SET idle_replication_slot_timeout = '2h'" >/dev/null
     s_of "$n" "SELECT pg_reload_conf()" >/dev/null
     wait_until 20 _idle_is "$n" 2h || fail "node $n: idle_replication_slot_timeout did not change"

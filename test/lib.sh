@@ -1,5 +1,6 @@
 # Shared helpers for the pgduet tests. Source this file; do not run it.
-# Everything runs inside two throwaway containers (pgduet-a, pgduet-b).
+# Default: throwaway containers pgduet-a and pgduet-b. The alternative
+# dsn mode is destructive and requires two dedicated test servers.
 
 TEST_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PGDUET="$TEST_DIR/../bin/pgduet"
@@ -67,6 +68,10 @@ if [ "$PGDUET_MODE" = docker ]; then
     export PGDUET_PG_DUMP="docker exec -i -e PGPASSWORD $CC pg_dump"
     HA="$CA"; HB="$CB"; PA="$CA"; PB="$CB"; PORT=5432; PGU=postgres
 else
+    if [ "${PGDUET_TEST_DISPOSABLE:-}" != yes ]; then
+        echo "Destructive tests drop databases and replication slots on both servers. Set PGDUET_TEST_DISPOSABLE=yes only for disposable test hosts." >&2
+        exit 1
+    fi
     : "${PGDUET_TEST_A_HOST:?PGDUET_MODE=dsn needs PGDUET_TEST_A_HOST}"
     : "${PGDUET_TEST_B_HOST:?PGDUET_MODE=dsn needs PGDUET_TEST_B_HOST}"
     HA="$PGDUET_TEST_A_HOST"; HB="$PGDUET_TEST_B_HOST"
@@ -150,8 +155,8 @@ dump_schema_a() {
 }
 # psql_b DB: run SQL from stdin on node B, quietly
 psql_b() {
-    if [ "$PGDUET_MODE" = docker ]; then docker exec -i "$CB" psql -q -U postgres -d "$1"
-    else psql -q "host=$HB port=$PORT dbname=$1 user=$PGU"; fi
+    if [ "$PGDUET_MODE" = docker ]; then docker exec -i "$CB" psql -X -v ON_ERROR_STOP=1 -q -U postgres -d "$1"
+    else psql -X -v ON_ERROR_STOP=1 -q "host=$HB port=$PORT dbname=$1 user=$PGU"; fi
 }
 # server_log a|b: the node's current server log
 server_log() {
@@ -224,17 +229,29 @@ pgduet() { "$PGDUET" "$@"; }
 
 T_NAME="${T_NAME:-$(basename "$0" .sh)}"
 T_FAILS=0
-pass() { printf '  PASS  %s\n' "$1"; printf 'PASS\t%s\t%s\n' "$T_NAME" "$1" >> "$RESULTS"; }
+pass() {
+    if [ "$#" != 1 ] || [ -z "${1:-}" ]; then fail "missing or ambiguous test description"; return; fi
+    printf '  PASS  %s\n' "$1"; printf 'PASS\t%s\t%s\n' "$T_NAME" "$1" >> "$RESULTS"
+}
 fail() { printf '  FAIL  %s\n' "$1"; printf 'FAIL\t%s\t%s\n' "$T_NAME" "$1" >> "$RESULTS"; T_FAILS=$((T_FAILS + 1)); }
 note() { printf '  ....  %s\n' "$1"; }
 # skip DESCRIPTION REASON: a check that cannot hold on the PostgreSQL version
 # under test. It is recorded with its reason, never dropped silently.
 skip() { printf '  SKIP  %s -- %s\n' "$1" "$2"; printf 'SKIP\t%s\t%s\t%s\n' "$T_NAME" "$1" "$2" >> "$RESULTS"; }
 
+comparison_args() {
+    if [ "$#" = 3 ] && [ -n "$3" ]; then return 0; fi
+    fail "invalid comparison arguments (expected 3 with a description, got $#)"
+    return 1
+}
 eq() {  # eq ACTUAL EXPECTED DESCRIPTION
+    comparison_args "$@" || return 0
     if [ "$1" = "$2" ]; then pass "$3"; else fail "$3 (expected [$2], got [$1])"; fi
 }
-ne() { if [ "$1" != "$2" ]; then pass "$3"; else fail "$3 (both are [$1])"; fi; }
+ne() {
+    comparison_args "$@" || return 0
+    if [ "$1" != "$2" ]; then pass "$3"; else fail "$3 (both are [$1])"; fi
+}
 
 # both nodes hold the same rows in every managed table
 converged() {
@@ -250,6 +267,7 @@ converged() {
 
 # same value on both nodes
 both() {  # both "SQL" EXPECTED DESCRIPTION
+    comparison_args "$@" || return 0
     local a b
     a="$(sa "$1")"; b="$(sb "$1")"
     if [ "$a" = "$2" ] && [ "$b" = "$2" ]; then pass "$3"; else fail "$3 (expected [$2], A has [$a], B has [$b])"; fi

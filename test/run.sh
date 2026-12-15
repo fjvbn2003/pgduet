@@ -6,9 +6,9 @@
 #   KEEP=1 test/run.sh          leave the containers running afterwards
 #   BENCH=1 test/run.sh         also run test/bench.sh (several minutes)
 #   RANDOM_RUNS=5 RANDOM_SECS=30  size of the randomized test (t08)
-#   PGDUET_MODE=dsn test/run.sh   use two running servers instead of containers
-#                                 (see lib.sh); database app is dropped and
-#                                 recreated on both, nothing else is touched
+#   PGDUET_MODE=dsn PGDUET_TEST_DISPOSABLE=yes test/run.sh
+#   Use two disposable servers (see lib.sh). The suite can drop multiple
+#   databases and replication slots and change settings on both servers.
 #   PGDUET_PG_VERSION=17 test/run.sh                         both nodes on postgres:17
 #   PGDUET_PG_VERSION=16 PGDUET_PG_VERSION_B=17 test/run.sh  node A on 16, node B on 17
 #
@@ -17,7 +17,18 @@
 # (older than 16) only t14 runs, which checks that init refuses; every other
 # test is reported as skipped with the reason.
 set -uo pipefail
-cd "$(dirname "$0")"
+cd "$(dirname "$0")" || exit 1
+# Catch partial matches before claiming containers or resetting databases.
+for want in "$@"; do
+    match=0
+    if [ -n "$want" ]; then
+        for t in t[0-9]*.sh; do
+            [ -f "$t" ] || continue
+            case "$t" in "$want"*) match=1; break ;; esac
+        done
+    fi
+    if [ "$match" != 1 ]; then echo "unknown test prefix: $want" >&2; exit 2; fi
+done
 . ./rig.sh
 if [ "${PGDUET_MODE:-docker}" = docker ]; then
     pg_test_claim pgduet-net pgduet-a pgduet-b || exit 1
@@ -70,7 +81,7 @@ if [ "$PGDUET_MODE" = docker ]; then
     echo "image B $IMAGE_B ($IMAGE_B_ID)"
 else
     for d in app plain bench_none bench_plain bench_duet; do reset_db "$d"; done
-    for d in plain bench_none bench_plain bench_duet; do DB=postgres; sboth "DROP DATABASE IF EXISTS $d WITH (FORCE)"; done
+    for d in plain bench_none bench_plain bench_duet; do DB=postgres sboth "DROP DATABASE IF EXISTS $d WITH (FORCE)"; done
     use_db app
     # the slot name is per server: a setup left in another database (soak,
     # scenarios) would make t00's init refuse (seen on two VMs)

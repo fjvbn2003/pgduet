@@ -18,6 +18,10 @@ reject "must be a number" wait --timeout $'30\n'
 reject "must be a number" verify --wait '1 day'
 reject "upgrade takes" upgrade --dryrun
 reject "upgrade takes" upgrade --dry-run --dry-run
+reject "schema.table" verify --require-table acct
+reject "schema.table" verify --require-table 'public.acct;'
+reject "schema.table" verify --require-table ''
+reject "--wait must be" verify --wait ''
 unset PGDUET_A_DSN PGDUET_B_DSN
 bin/pgduet check --help >/dev/null
 if out=$(bin/pgduet --config /dev/null check --json); then exit 1; else rc=$?; fi
@@ -25,5 +29,7 @@ case "$rc $out" in
     '1 '*'"healthy":false'*'a_unconfigured'*'b_unconfigured'*) ;;
     *) echo "unconfigured probes must fail without opening a default connection" >&2; exit 1 ;;
 esac
-echo "9 offline validation cases passed"
+echo "13 offline validation cases passed"
 test/ownership.sh
+bash test/assertions.sh
+bash test/check-benchmark.sh
