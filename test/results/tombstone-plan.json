@@ -8,27 +8,27 @@
       "sql_sha256": "39d30cb50428571f2a17aa7d929df237e3c9d63f286787bb404be3c098654c68",
       "image_id": "sha256:3950ad7c3148ca2175ef1b6c36c9efbf78957ae8fbe8b3a5d7c35af50500382f",
       "rows": 9000,
-      "elapsed_ms": 21206.675,
+      "elapsed_ms": 22610.74,
       "index_scans": 0,
       "sequential_rows_read": 40900500
     },
     {
       "postgres": "16.16",
       "platform": "aarch64",
-      "sql_sha256": "73e2f8d2997e4a7db27a9dd887eb6ba6a2be1df23562d18233537dfeb23b0263",
+      "sql_sha256": "3b6cce44e6f9995267c664744eb3b2cac8e12b7d24837efc720bc7d8933a1669",
       "image_id": "sha256:3950ad7c3148ca2175ef1b6c36c9efbf78957ae8fbe8b3a5d7c35af50500382f",
       "rows": 9000,
-      "elapsed_ms": 204.304,
+      "elapsed_ms": 206.758,
       "index_scans": 9000,
       "sequential_rows_read": 0
     },
     {
       "postgres": "16.16",
       "platform": "aarch64",
-      "sql_sha256": "73e2f8d2997e4a7db27a9dd887eb6ba6a2be1df23562d18233537dfeb23b0263",
+      "sql_sha256": "3b6cce44e6f9995267c664744eb3b2cac8e12b7d24837efc720bc7d8933a1669",
       "image_id": "sha256:3950ad7c3148ca2175ef1b6c36c9efbf78957ae8fbe8b3a5d7c35af50500382f",
       "rows": 75000,
-      "elapsed_ms": 1715.463,
+      "elapsed_ms": 1807.21,
       "index_scans": 75000,
       "sequential_rows_read": 0
     },
@@ -38,57 +38,57 @@
       "sql_sha256": "39d30cb50428571f2a17aa7d929df237e3c9d63f286787bb404be3c098654c68",
       "image_id": "sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e",
       "rows": 9000,
-      "elapsed_ms": 15157.802,
+      "elapsed_ms": 15092.42,
       "index_scans": 0,
       "sequential_rows_read": 40900500
     },
     {
       "postgres": "19.0",
       "platform": "x86_64",
-      "sql_sha256": "73e2f8d2997e4a7db27a9dd887eb6ba6a2be1df23562d18233537dfeb23b0263",
+      "sql_sha256": "3b6cce44e6f9995267c664744eb3b2cac8e12b7d24837efc720bc7d8933a1669",
       "image_id": "sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e",
       "rows": 9000,
-      "elapsed_ms": 169.804,
+      "elapsed_ms": 175.264,
       "index_scans": 9000,
       "sequential_rows_read": 0
     },
     {
       "postgres": "19.0",
       "platform": "x86_64",
-      "sql_sha256": "73e2f8d2997e4a7db27a9dd887eb6ba6a2be1df23562d18233537dfeb23b0263",
+      "sql_sha256": "3b6cce44e6f9995267c664744eb3b2cac8e12b7d24837efc720bc7d8933a1669",
       "image_id": "sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e",
       "rows": 75000,
-      "elapsed_ms": 1663.918,
+      "elapsed_ms": 1725.545,
       "index_scans": 75000,
       "sequential_rows_read": 0
     },
     {
       "postgres": "16.16",
       "platform": "x86_64",
-      "sql_sha256": "73e2f8d2997e4a7db27a9dd887eb6ba6a2be1df23562d18233537dfeb23b0263",
+      "sql_sha256": "3b6cce44e6f9995267c664744eb3b2cac8e12b7d24837efc720bc7d8933a1669",
       "image_id": "sha256:3950ad7c3148ca2175ef1b6c36c9efbf78957ae8fbe8b3a5d7c35af50500382f",
       "rows": 9000,
-      "elapsed_ms": 185.839,
+      "elapsed_ms": 176.845,
       "index_scans": 9000,
       "sequential_rows_read": 0
     },
     {
       "postgres": "17.12",
       "platform": "x86_64",
-      "sql_sha256": "73e2f8d2997e4a7db27a9dd887eb6ba6a2be1df23562d18233537dfeb23b0263",
+      "sql_sha256": "3b6cce44e6f9995267c664744eb3b2cac8e12b7d24837efc720bc7d8933a1669",
       "image_id": "sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9",
       "rows": 9000,
-      "elapsed_ms": 164.123,
+      "elapsed_ms": 177.562,
       "index_scans": 9000,
       "sequential_rows_read": 0
     },
     {
       "postgres": "18.7",
       "platform": "x86_64",
-      "sql_sha256": "73e2f8d2997e4a7db27a9dd887eb6ba6a2be1df23562d18233537dfeb23b0263",
+      "sql_sha256": "3b6cce44e6f9995267c664744eb3b2cac8e12b7d24837efc720bc7d8933a1669",
       "image_id": "sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328",
       "rows": 9000,
-      "elapsed_ms": 172.791,
+      "elapsed_ms": 164.857,
       "index_scans": 9000,
       "sequential_rows_read": 0
     }
@@ -99,15 +99,19 @@
     "os": "Rocky Linux 9.8",
     "runtime": "rootless Podman 5.8.2",
     "transport": "WireGuard",
-    "cli_sha256": "438bd781524e1e56d4de579c80004789c636ea86a7b430c99fc4c9f6b8d11101",
-    "sql_sha256": "73e2f8d2997e4a7db27a9dd887eb6ba6a2be1df23562d18233537dfeb23b0263",
+    "cli_sha256": "9c2bcece931b0d332aa6beb3ef38584197085403ec5f42b010960599bff855e4",
+    "sql_sha256": "3b6cce44e6f9995267c664744eb3b2cac8e12b7d24837efc720bc7d8933a1669",
     "guests": 2,
-    "started": "2026-12-14T23:19:03+00:00",
+    "started": "2026-12-15T03:34:14+00:00",
     "version": [
       "16.16",
       "16.16"
     ],
     "preview": {
+      "key_lookup_settings": [
+        0,
+        0
+      ],
       "helper_present": [
         false,
         false
@@ -119,6 +123,10 @@
       "confirmed_writer": "none"
     },
     "upgrade": {
+      "key_lookup_settings": [
+        3,
+        3
+      ],
       "helper_present": [
         true,
         true
@@ -132,6 +140,8 @@
         "b"
       ]
     },
+    "insert_and_verify_seconds": 7.406,
+    "delete_and_verify_seconds": 3.319,
     "bulk_delete": {
       "writer": "b",
       "initial_rows": 2,
@@ -153,6 +163,6 @@
       "check_healthy": true,
       "verify_exit": 0
     },
-    "finished": "2026-12-14T23:19:49+00:00"
+    "finished": "2026-12-15T03:35:17+00:00"
   }
 }

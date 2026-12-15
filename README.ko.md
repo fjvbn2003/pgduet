@@ -11,7 +11,7 @@
 검토할 수 있도록 기록합니다. PostgreSQL 16 이상에서 Bash와 SQL로 동작합니다.
 별도 확장이나 상주 프로세스가 필요 없습니다.
 
-> **먼저 읽어 주십시오.** 노드가 두 대뿐이면 정족수를 만들 수 없습니다. 두 노드가 서로 연결되지 않은 동안에도 양쪽은 계속 쓰기를 받습니다. 그 사이에 양쪽이 **같은 행**을 고치면, 다시 연결되었을 때 한쪽의 변경만 남고 다른 쪽의 변경은 버려집니다. 버려진 쓰기는 행 전체와 함께 `pgduet.conflict_log` 에 남지만, 그것을 다시 합쳐 주는 기능은 없습니다. 이것을 받아들일 수 없는 자료라면 pgduet 를 쓰지 마십시오.
+> **먼저 읽어 주십시오.** 두 노드에서 과반수를 채우려면 둘 다 필요합니다. pgduet은 과반수의 응답을 기다리지 않습니다. 기본 설정에서는 연결이 끊겨도 양쪽이 계속 쓰기를 받습니다. 그 사이에 양쪽이 **같은 행**을 고치면, 다시 연결되었을 때 한쪽의 변경만 남고 다른 쪽의 변경은 버려집니다. 버려진 쓰기는 행 전체와 함께 `pgduet.conflict_log` 에 남지만, 그것을 다시 합쳐 주는 기능은 없습니다. 이것을 받아들일 수 없는 자료라면 pgduet 를 쓰지 마십시오.
 
 현재 상태는 실험 단계(0.1.0)입니다. Docker 에서는 PostgreSQL 16~19 로([지원 버전](docs/versions.md)), 서로 다른 기계에 놓인 Rocky Linux 9 가상 머신 두 대에서는 PostgreSQL 16 으로 시험했습니다([성능 실측](docs/benchmarks.md), [장애 시나리오](docs/scenarios.md)). 라이선스는 [MIT No Attribution](LICENSE) 입니다. 출처를 밝히지 않아도 어떤 용도로든 쓸 수 있습니다.
 
@@ -32,7 +32,7 @@
 
 ## 쓰면 안 되는 경우
 
-- **잔액, 카운터, 재고처럼 모든 쓰기가 반영되어야 하는 자료에는 쓰면 안 됩니다.** 단절된 동안 두 노드에서 각각 `UPDATE account SET balance = balance - 10` 을 실행하면, 두 번이 아니라 한 번만 차감된 결과가 남습니다. 이런 자료에는 주 서버 한 대와 대기 서버 한 대로 이루어진 주-대기 구성(기본 스트리밍 복제와 장애 조치 관리자)을 쓰십시오.
+- **잔액, 카운터, 재고처럼 모든 쓰기가 반영되어야 하는 자료에는 쓰면 안 됩니다.** 단절된 동안 두 노드에서 각각 `UPDATE account SET balance = balance - 10` 을 실행하면, 두 번이 아니라 한 번만 차감된 결과가 남습니다. 주 서버 한 대와 대기 서버 한 대를 사용하세요. 성공한 쓰기가 대기 서버에도 남아야 한다면 [동기식 스트리밍 복제](https://www.postgresql.org/docs/16/warm-standby.html#SYNCHRONOUS-REPLICATION)와 망 단절 시의 커밋 대기를 검토하세요. 실제 앱 거래에서 커밋 설정을 확인하세요. 전환 전에 기존 서버를 외부에서 격리하고 운영자 승인을 받으세요.
 - 기본 키가 아닌 UNIQUE 제약이 있는 테이블을 두 노드가 동시에 쓰는 경우에도 맞지 않습니다(알려진 한계를 보십시오).
 - 두 노드의 시계를 NTP 로 맞춰 둘 수 없는 환경에도 맞지 않습니다.
 
@@ -52,7 +52,7 @@ export PGDUET_B_DSN="host=db-b dbname=app user=postgres"
 bin/pgduet init --tables orders,customers   # 노드 A 에 자료가 있고, B 는 스키마와 복사본을 받습니다
 #   또는: bin/pgduet init --all --copy-schema
 bin/pgduet status
-bin/pgduet verify --wait 60
+bin/pgduet verify --wait 60 --require-table public.orders --require-table public.customers
 bin/pgduet ddl "ALTER TABLE orders ADD COLUMN note text"
 bin/pgduet conflicts --since '1 day'
 bin/pgduet purge --dry-run --tombstones '7 days'
@@ -60,6 +60,11 @@ bin/pgduet upgrade --dry-run
 ```
 
 `init` 은 먼저 두 노드를 점검합니다(판, `wal_level`, 권한, 남은 슬롯과 작업자 수, 기존 구독). 점검 하나라도 실패하거나 고른 테이블에 기본 키가 없으면 아무것도 바꾸지 않고 멈춥니다. 관리 대상 테이블마다 `pgduet_ts`, `pgduet_node`, `pgduet_born` 세 열과 트리거 네 개가 추가됩니다([설계 노트](docs/design.md)).
+
+애플리케이션이 사용하는 필수 테이블은 별도 목록에서 가져와 `--require-table`로
+하나씩 지정합니다. 나머지 관리 테이블도 모두 비교합니다.
+[판정 기준](docs/operations.ko.md#필수-테이블-검증)과
+[재현 시험](test/results/verify-scope.md#한국어)을 참고하세요.
 
 ## 운영 상태 확인
 
@@ -177,7 +182,7 @@ bin/pgduet check --prometheus --max-lag-bytes 16777216
 
 | | 라이선스 | 서버 확장 필요 여부 | 충돌 처리 |
 |---|---|---|---|
-| **pgduet** | 아직 정하지 않음 | 필요 없음(SQL, PL/pgSQL, bash) | `(시각, 노드)` 로 행 단위 최종 쓰기 우선, 갱신보다 삭제 우선, 삭제 표식 사용, 진 쪽은 기록 |
+| **pgduet** | [MIT-0](LICENSE) | 필요 없음(SQL, PL/pgSQL, bash) | `(시각, 노드)` 로 행 단위 최종 쓰기 우선, 갱신보다 삭제 우선, 삭제 표식 사용, 진 쪽은 기록 |
 | [pgEdge Spock](https://github.com/pgEdge/spock) | PostgreSQL License | 필요함(`shared_preload_libraries = 'spock'`, `CREATE EXTENSION`) | `spock.conflict_resolution` 으로 설정합니다. 예를 들어 `last_update_wins` 는 커밋 시각을 씁니다. 이미 있는 행에 대한 INSERT 는 기본적으로 UPDATE 로 바뀝니다 |
 | [AWS pgactive](https://github.com/aws/pgactive) | Apache-2.0 | 필요함(PostgreSQL 확장) | 최종 갱신 우선 또는 사용자 처리기를 씁니다. DELETE 뒤에 도착한 UPDATE 는 버립니다. 충돌 이력 테이블이 있습니다([AWS 문서](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/Appendix.PostgreSQL.CommonDBATasks.pgactive.actact.replication.html)) |
 | [EDB Postgres Distributed](https://www.enterprisedb.com/docs/pgd/latest/) | EDB 구독으로 쓰는 상용 제품입니다(EDB 라이선스 안내를 읽고 판단한 것이며, 정확한 조건은 확인하지 못했습니다) | 필요함(`shared_preload_libraries` 에 `bdr`) | 기본값은 `update_if_newer` 이며, 커밋 시각 기준 최종 갱신 우선입니다 |
@@ -186,7 +191,15 @@ bin/pgduet check --prometheus --max-lag-bytes 16777216
 
 ## 비용 실측
 
-### 컨테이너에서
+[세 환경의 결과와 회차별 원자료](test/results/paired-benchmark.md#한국어)에서
+arm64와 amd64 Docker, 서로 다른 물리 호스트의 Rocky Linux VM 한 쌍을 비교하세요.
+완료 건수와 복제본의 데이터를 모두 검사했습니다.
+`BENCH_ORDER`로 세 방식을 여섯 가지 순서로 실행한 뒤
+[test/bench-series.sh](test/bench-series.sh)로 각 순서에서 처리량 중앙값과 차이를 계산합니다.
+[업그레이드 후 대량 삽입](test/results/insert-plan.md#한국어)과
+[양쪽이 일치해도 놓칠 수 있는 문제](test/results/verify-scope.md#한국어)도 확인하세요.
+
+### 이전 컨테이너 실험
 
 부하는 `pgbench -N`(단순 갱신, 트랜잭션마다 `pgbench_accounts` 갱신 한 번, 조회 한 번, `pgbench_history` 삽입 한 번)이며, 배율 10, 클라이언트 8, 스레드 4, 한 번에 30초씩 노드 A 에만 걸었습니다. 세 방식이 같은 일을 하도록 모든 방식에서 `pgbench_history` 에 `bigserial` 기본 키를 붙였습니다. 회차마다 첫 실행은 예열로 버리고 나머지 실행의 중앙값을 적었습니다. 실행 스크립트는 `test/bench.sh` 입니다.
 
@@ -262,7 +275,13 @@ bin/pgduet check --prometheus --max-lag-bytes 16777216
 
 무작위 부하 동안 적용 작업자는 첫 묶음에서 A 115번, B 132번, 둘째 묶음에서 66~68번 실패한 뒤 다시 시작했습니다. 같은 키에 대한 로컬 삽입과 들어온 삽입이 같은 순간에 만나면, 들어온 삽입이 고유 색인에 걸려 작업자가 다시 시도하기 때문입니다. 시험에서는 `wal_retrieve_retry_interval = 1s` 로 두었습니다. 기본값인 5초에서는 이런 재시도 한 번마다 복제가 약 5초 늦어집니다.
 
-같은 시험 묶음을 실제 서버 두 대에 대해서도 돌릴 수 있습니다(`PGDUET_MODE=dsn`, `test/lib.sh` 참고). 이때 단절은 구독 비활성화나 방화벽 규칙(`PGDUET_PARTITION=firewall`)으로 만듭니다. "비용 실측"에 적은 가상 머신 두 대에서 지금의 코드로 두 방식 모두 **검사 277개가 통과했고 실패는 0개였습니다**(`RANDOM_RUNS=6 RANDOM_SECS=40 SKEW_RUNS=10`. t12 는 Docker 가 필요해 건너뛰었습니다). 무작위 부하 시험은 각각 6번 모두 수렴했습니다(실행마다 노드 1 약 33,000, 노드 2 약 11,000 트랜잭션). 위의 컨테이너 결과는 가상 머신 실행에서 비롯된 수정(7.13 수정, 구독 연결 타임아웃) 전의 것입니다.
+**실서버 대상 시험은 데이터를 지울 수 있습니다.** 폐기 가능한 테스트 서버 두 대만 사용하세요.
+여러 데이터베이스와 복제 슬롯을 삭제하거나 서버 설정과 통신을 바꿀 수 있고,
+[일부 시나리오](docs/scenarios.md)는 서버를 재부팅하거나 재구축합니다.
+대상과 백업을 확인한 후 해당 시험 명령에만 `PGDUET_MODE=dsn PGDUET_TEST_DISPOSABLE=yes`를
+지정합니다(`test/lib.sh` 참고). 운영 CLI에는 이 설정이 필요 없습니다.
+
+이전 버전에서는 "비용 실측"의 가상 머신 두 대에서 구독 비활성화와 방화벽 규칙(`PGDUET_PARTITION=firewall`)으로 각각 단절을 만들어 시험했습니다. 두 방식 모두 **검사 277개가 통과했고 실패는 0개였습니다**(`RANDOM_RUNS=6 RANDOM_SECS=40 SKEW_RUNS=10`. t12 는 Docker 가 필요해 건너뛰었습니다). 무작위 부하 시험은 각각 6번 모두 수렴했습니다(실행마다 노드 1 약 33,000, 노드 2 약 11,000 트랜잭션). 위의 컨테이너 결과는 가상 머신 실행에서 비롯된 수정(7.13 수정, 구독 연결 타임아웃) 전의 것입니다.
 
 실제 서버 두 대에서만 도는 스크립트는 다음과 같습니다.
 

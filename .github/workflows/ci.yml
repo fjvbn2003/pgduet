@@ -46,12 +46,11 @@ jobs:
       - name: shellcheck
         run: |
           shellcheck --version
-          # test/lib.sh is sourced and has no shebang, hence --shell=bash.
-          # Only error-level findings fail the job; the existing code has
-          # warnings and notes that are printed below for information.
+          # Lint the library on its own for errors, then follow it from
+          # callers so variables used across files have the right scope.
           xargs -a "$RUNNER_TEMP/scripts" shellcheck --shell=bash --severity=error
-          echo "--- warnings and notes (do not fail the job) ---"
-          xargs -a "$RUNNER_TEMP/scripts" shellcheck --shell=bash --severity=style --format=gcc || true
+          grep -vx 'test/lib.sh' "$RUNNER_TEMP/scripts" |
+            xargs shellcheck -x -P SCRIPTDIR --shell=bash --severity=warning
 
   test:
     # One job per PostgreSQL version pair. docs/versions.md explains each row:
@@ -95,6 +94,20 @@ jobs:
       - name: Check tombstone lookup work inside a growing transaction
         if: matrix.a == matrix.b && matrix.a != '15'
         run: test/tombstone-plan.sh "$PGDUET_PG_VERSION" 9000
+
+      - name: Exercise all three benchmark modes on a fresh pair
+        if: matrix.a == '16' && matrix.b == '16'
+        env:
+          BENCH: "1"
+          BENCH_ORDER: "pgduet,plain,none"
+          BENCH_RUNS: "2"
+          BENCH_SECS: "2"
+          BENCH_SCALE: "1"
+        run: |
+          export BENCH_OUT="$RUNNER_TEMP/pgbench.tsv"
+          test/run.sh t00_init
+          test "$(wc -l < "$BENCH_OUT")" -eq 6
+          test "$(cut -f1 "$BENCH_OUT" | uniq | paste -sd, -)" = "$BENCH_ORDER"
 
       - name: Run the tests (Docker mode)
         # KEEP=1 leaves the two containers running so that their server logs

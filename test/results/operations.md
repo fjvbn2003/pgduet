@@ -2,7 +2,7 @@
 
 [Evidence in JSON](two-guest.json) · [Operations guide](../../docs/operations.md) · [한국어 운영 가이드](../../docs/operations.ko.md)
 
-On 2026-12-14 UTC we wrote `v1` on A, waited for B to see it,
+On 2026-12-15 UTC we wrote `v1` on A, waited for B to see it,
 interrupted traffic between the guests and wrote `v2` on A. We read
 a PostgreSQL row from both nodes at every step. Once traffic resumed, the
 last value reached B without a promotion or a repair.
@@ -67,26 +67,16 @@ With the client routed to A we blocked traffic between the servers.
 An actual INSERT on B failed. We closed both writers, reconnected and
 verified both copies before opening only B. Both hosts then had two rows.
 
-## Large transactions and a SQL upgrade
-
-[Access patterns and timing](tombstone-plan.md) · [Raw measurements](tombstone-plan.json)
-
-In the application login drill we used the previous SQL through the
-partition. With writes closed and the link restored, we previewed the
-upgrade, applied it and checked grants again. After the handoff we
-inserted 150,000 rows on B and deleted half. Both databases retained
-the two original rows plus the same 75,000 new rows.
-
-The Docker suite passed 429 checks on 16.16 with eight version-specific
-skips. A mixed pair running 17.12 and 18.7 passed 439 checks with three skips. We also ran
-the 33 initialization and upgrade checks on 16.16 with 19.0 and on
-two 19.0 servers.
+The complete PostgreSQL 16.16 Docker run passed 449 checks, with eight
+version-specific skips. These included 26 application writer checks and
+18 verification checks. The [insert regression](insert-plan.md) and
+[throughput comparison](paired-benchmark.md) report their own fixtures.
 
 ## Rolling reboot
 
 [Machine-readable observations and source hashes](rolling-reboot.json)
 
-On 2026-12-14 UTC we used two Rocky Linux 9.8 KubeVirt guests
+On 2026-12-15 UTC we used two Rocky Linux 9.8 KubeVirt guests
 on separate workers, rootless Podman 5.8.2, SELinux enforcing and lingering
 user sessions. After moving the services to systemd with a fixture,
 we rebooted B and then A. We required a changed kernel boot ID for each

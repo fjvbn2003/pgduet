@@ -1,0 +1,269 @@
+{
+  "schema": 1,
+  "probe_sha256": "df9f13f8c763b8747059a585c388ddde38ae611d959413865382f2f16d2b8741",
+  "sql_sha256": {
+    "old": "73e2f8d2997e4a7db27a9dd887eb6ba6a2be1df23562d18233537dfeb23b0263",
+    "new": "3b6cce44e6f9995267c664744eb3b2cac8e12b7d24837efc720bc7d8933a1669"
+  },
+  "single_server": [
+    {
+      "postgres": "16.16",
+      "platform": "aarch64",
+      "rows": 9000,
+      "sql": "old",
+      "image": "sha256:3950ad7c3148ca2175ef1b6c36c9efbf78957ae8fbe8b3a5d7c35af50500382f",
+      "origin": {
+        "elapsed_ms": 1643.25,
+        "index_scans": 0,
+        "sequential_rows_read": 40513500
+      },
+      "replica": {
+        "elapsed_ms": 1662.66,
+        "index_scans": 0,
+        "sequential_rows_read": 40513500
+      }
+    },
+    {
+      "postgres": "16.16",
+      "platform": "aarch64",
+      "rows": 9000,
+      "sql": "new",
+      "image": "sha256:3950ad7c3148ca2175ef1b6c36c9efbf78957ae8fbe8b3a5d7c35af50500382f",
+      "origin": {
+        "elapsed_ms": 154.842,
+        "index_scans": 9000,
+        "sequential_rows_read": 0
+      },
+      "replica": {
+        "elapsed_ms": 103.837,
+        "index_scans": 9000,
+        "sequential_rows_read": 0
+      }
+    },
+    {
+      "postgres": "16.16",
+      "platform": "aarch64",
+      "rows": 150000,
+      "sql": "new",
+      "image": "sha256:3950ad7c3148ca2175ef1b6c36c9efbf78957ae8fbe8b3a5d7c35af50500382f",
+      "origin": {
+        "elapsed_ms": 2794.053,
+        "index_scans": 150000,
+        "sequential_rows_read": 0
+      },
+      "replica": {
+        "elapsed_ms": 1771.974,
+        "index_scans": 150000,
+        "sequential_rows_read": 0
+      }
+    },
+    {
+      "postgres": "19.0",
+      "platform": "x86_64",
+      "rows": 9000,
+      "sql": "old",
+      "image": "sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e",
+      "origin": {
+        "elapsed_ms": 1073.298,
+        "index_scans": 0,
+        "sequential_rows_read": 40513500
+      },
+      "replica": {
+        "elapsed_ms": 1026.205,
+        "index_scans": 0,
+        "sequential_rows_read": 40513500
+      }
+    },
+    {
+      "postgres": "19.0",
+      "platform": "x86_64",
+      "rows": 9000,
+      "sql": "new",
+      "image": "sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e",
+      "origin": {
+        "elapsed_ms": 106.367,
+        "index_scans": 9000,
+        "sequential_rows_read": 0
+      },
+      "replica": {
+        "elapsed_ms": 77.704,
+        "index_scans": 9000,
+        "sequential_rows_read": 0
+      }
+    },
+    {
+      "postgres": "19.0",
+      "platform": "x86_64",
+      "rows": 150000,
+      "sql": "new",
+      "image": "sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e",
+      "origin": {
+        "elapsed_ms": 1851.701,
+        "index_scans": 150000,
+        "sequential_rows_read": 0
+      },
+      "replica": {
+        "elapsed_ms": 1469.887,
+        "index_scans": 150000,
+        "sequential_rows_read": 0
+      }
+    },
+    {
+      "postgres": "19.0",
+      "platform": "aarch64",
+      "rows": 9000,
+      "sql": "new",
+      "image": "sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e",
+      "origin": {
+        "elapsed_ms": 129.132,
+        "index_scans": 9000,
+        "sequential_rows_read": 0
+      },
+      "replica": {
+        "elapsed_ms": 92.087,
+        "index_scans": 9000,
+        "sequential_rows_read": 0
+      }
+    },
+    {
+      "postgres": "19.0",
+      "platform": "aarch64",
+      "rows": 150000,
+      "sql": "new",
+      "image": "sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e",
+      "origin": {
+        "elapsed_ms": 2181.727,
+        "index_scans": 150000,
+        "sequential_rows_read": 0
+      },
+      "replica": {
+        "elapsed_ms": 1609.917,
+        "index_scans": 150000,
+        "sequential_rows_read": 0
+      }
+    },
+    {
+      "postgres": "16.16",
+      "platform": "x86_64",
+      "rows": 9000,
+      "sql": "new",
+      "image": "sha256:3950ad7c3148ca2175ef1b6c36c9efbf78957ae8fbe8b3a5d7c35af50500382f",
+      "origin": {
+        "elapsed_ms": 132.912,
+        "index_scans": 9000,
+        "sequential_rows_read": 0
+      },
+      "replica": {
+        "elapsed_ms": 90.785,
+        "index_scans": 9000,
+        "sequential_rows_read": 0
+      }
+    },
+    {
+      "postgres": "17.12",
+      "platform": "x86_64",
+      "rows": 9000,
+      "sql": "new",
+      "image": "sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9",
+      "origin": {
+        "elapsed_ms": 109.094,
+        "index_scans": 9000,
+        "sequential_rows_read": 0
+      },
+      "replica": {
+        "elapsed_ms": 76.284,
+        "index_scans": 9000,
+        "sequential_rows_read": 0
+      }
+    },
+    {
+      "postgres": "18.7",
+      "platform": "x86_64",
+      "rows": 9000,
+      "sql": "new",
+      "image": "sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328",
+      "origin": {
+        "elapsed_ms": 126.096,
+        "index_scans": 9000,
+        "sequential_rows_read": 0
+      },
+      "replica": {
+        "elapsed_ms": 83.056,
+        "index_scans": 9000,
+        "sequential_rows_read": 0
+      }
+    }
+  ],
+  "upgrade_pair": {
+    "source_commit": "5969bf2e6c59a9977423f68dfb12b23d8b0b0e15",
+    "old_sql_sha256": "73e2f8d2997e4a7db27a9dd887eb6ba6a2be1df23562d18233537dfeb23b0263",
+    "os": "Rocky Linux 9.8",
+    "runtime": "rootless Podman 5.8.2",
+    "transport": "WireGuard",
+    "cli_sha256": "9c2bcece931b0d332aa6beb3ef38584197085403ec5f42b010960599bff855e4",
+    "sql_sha256": "3b6cce44e6f9995267c664744eb3b2cac8e12b7d24837efc720bc7d8933a1669",
+    "guests": 2,
+    "started": "2026-12-15T03:35:19+00:00",
+    "version": [
+      "16.16",
+      "16.16"
+    ],
+    "preview": {
+      "key_lookup_settings": [
+        0,
+        0
+      ],
+      "helper_present": [
+        true,
+        true
+      ],
+      "rows": [
+        1,
+        1
+      ],
+      "confirmed_writer": "none"
+    },
+    "upgrade": {
+      "key_lookup_settings": [
+        3,
+        3
+      ],
+      "helper_present": [
+        true,
+        true
+      ],
+      "rows": [
+        1,
+        1
+      ],
+      "insert_denied": [
+        "a",
+        "b"
+      ]
+    },
+    "insert_and_verify_seconds": 7.176,
+    "delete_and_verify_seconds": 3.73,
+    "bulk_delete": {
+      "writer": "b",
+      "initial_rows": 2,
+      "initial_tombstones": 44,
+      "inserted": 150000,
+      "deleted": 75000,
+      "remaining_rows": [
+        75002,
+        75002
+      ],
+      "even_bulk_keys_remaining": [
+        0,
+        0
+      ],
+      "original_rows_retained": [
+        2,
+        2
+      ],
+      "check_healthy": true,
+      "verify_exit": 0
+    },
+    "finished": "2026-12-15T03:36:20+00:00"
+  }
+}

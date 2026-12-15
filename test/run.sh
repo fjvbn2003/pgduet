@@ -29,6 +29,10 @@ for want in "$@"; do
     fi
     if [ "$match" != 1 ]; then echo "unknown test prefix: $want" >&2; exit 2; fi
 done
+if [ "${BENCH:-0}" = 1 ]; then
+    . ./bench-report.sh || exit 2
+    bench_validate || exit 2
+fi
 . ./rig.sh
 if [ "${PGDUET_MODE:-docker}" = docker ]; then
     pg_test_claim pgduet-net pgduet-a pgduet-b || exit 1

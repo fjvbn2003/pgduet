@@ -5,6 +5,12 @@ number here was measured; anything not measured says so. Raw output:
 `test/scenarios.sh` prints the details and writes one tab-separated row per
 scenario (`test/.scenarios`).
 
+Use only disposable servers. With no arguments `test/scenarios.sh`
+selects all scenarios, including destructive recovery exercises. To run
+a subset, pass one exact name per argument, such as `test/scenarios.sh s1 s4`.
+The script rejects empty arguments, unknown names and quoted lists
+before opening any database connections.
+
 ## Setup
 
 - **Node 1** (A in the test output) and **node 2** (B): one KubeVirt VM each, on two different physical
@@ -139,9 +145,14 @@ running node.
 
 ## How to run them
 
+Use disposable hosts only. These scripts can drop databases and slots,
+change host or server settings, interrupt service, reboot B and run a rebuild
+command. Check both host identities and your recovery path first. The
+disposable-host acknowledgement applies only to the test harness.
+
 ```sh
-PGDUET_MODE=dsn PGDUET_B_SH="ssh user@node-b" test/scenarios.sh            # all
-PGDUET_MODE=dsn PGDUET_B_SH="ssh user@node-b" test/scenarios.sh s1 s7      # some
+PGDUET_MODE=dsn PGDUET_TEST_DISPOSABLE=yes PGDUET_B_SH="ssh user@node-b" test/scenarios.sh            # all
+PGDUET_MODE=dsn PGDUET_TEST_DISPOSABLE=yes PGDUET_B_SH="ssh user@node-b" test/scenarios.sh s1 s7      # some
 ```
 
 The header of `test/scenarios.sh` lists what node 2 needs (sudo, the systemd

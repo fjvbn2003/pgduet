@@ -1,0 +1,4033 @@
+{
+  "schema": 1,
+  "server": "PostgreSQL 16.16",
+  "source_sha256": {
+    "bin/pgduet": "9c2bcece931b0d332aa6beb3ef38584197085403ec5f42b010960599bff855e4",
+    "sql/pgduet.sql": "3b6cce44e6f9995267c664744eb3b2cac8e12b7d24837efc720bc7d8933a1669",
+    "test/bench.sh": "455047fd8bdfb584f998726c9eef491abb29c63db8f2669c2c8a1427d14d786c",
+    "test/bench-report.sh": "b0c0e6b3abd91fca71e843f1f7927c77deace893f2338a0e53aeacb2ef816835",
+    "test/lib.sh": "bfbd15958117af3e76c75f95b11b1fe50de109c87ba3a78bbf60783e939d82d3",
+    "test/bench-series.sh": "d881f49ab035f8531e6dab7817af4cc419d503a28aab10afc82146399e502f67",
+    "test/run.sh": "0da144e477082debcb03337d27fa656e39fa8a006f846fc454090d2ab6b408e1"
+  },
+  "parameters": {
+    "pgbench": [
+      "-n",
+      "-N",
+      "-c",
+      "8",
+      "-j",
+      "4",
+      "-T",
+      "30",
+      "-P",
+      "30"
+    ],
+    "scale": 10,
+    "startup": "fresh pair per order",
+    "clients_on": "A",
+    "memory_per_container": "1 GiB",
+    "samples_per_mode": 6,
+    "discarded_runs": [
+      1
+    ]
+  },
+  "systems": [
+    {
+      "label": "macOS",
+      "os": "macOS 26.5.2",
+      "runtime": "Docker Desktop Engine 29.7.2",
+      "architecture": "arm64",
+      "hosts": 1,
+      "link": "Docker bridge",
+      "image_id": "sha256:3950ad7c3148ca2175ef1b6c36c9efbf78957ae8fbe8b3a5d7c35af50500382f",
+      "server_version": "16.16 (Debian 16.16-1.pgdg13+1)",
+      "blocks": [
+        {
+          "order": [
+            "none",
+            "plain",
+            "pgduet"
+          ],
+          "tsv_sha256": "e339a06e743f67cec8f5866230c4c46c1975904ab6954ddc63cce6372530cb2a",
+          "samples": [
+            {
+              "mode": "none",
+              "run": 1,
+              "tps": 10258.394432,
+              "latency_ms": 0.776,
+              "stddev_ms": 0.338,
+              "catchup_s": null,
+              "transactions": 307714
+            },
+            {
+              "mode": "none",
+              "run": 2,
+              "tps": 10230.642583,
+              "latency_ms": 0.778,
+              "stddev_ms": 0.296,
+              "catchup_s": null,
+              "transactions": 306891
+            },
+            {
+              "mode": "none",
+              "run": 3,
+              "tps": 10195.927903,
+              "latency_ms": 0.781,
+              "stddev_ms": 0.326,
+              "catchup_s": null,
+              "transactions": 305840
+            },
+            {
+              "mode": "none",
+              "run": 4,
+              "tps": 10114.276746,
+              "latency_ms": 0.787,
+              "stddev_ms": 0.377,
+              "catchup_s": null,
+              "transactions": 303398
+            },
+            {
+              "mode": "none",
+              "run": 5,
+              "tps": 10120.350264,
+              "latency_ms": 0.787,
+              "stddev_ms": 0.393,
+              "catchup_s": null,
+              "transactions": 303609
+            },
+            {
+              "mode": "none",
+              "run": 6,
+              "tps": 10127.05136,
+              "latency_ms": 0.786,
+              "stddev_ms": 0.37,
+              "catchup_s": null,
+              "transactions": 303778
+            },
+            {
+              "mode": "plain",
+              "run": 1,
+              "tps": 9645.097366,
+              "latency_ms": 0.826,
+              "stddev_ms": 0.515,
+              "catchup_s": 0.629,
+              "transactions": 289338
+            },
+            {
+              "mode": "plain",
+              "run": 2,
+              "tps": 9575.074567,
+              "latency_ms": 0.832,
+              "stddev_ms": 0.64,
+              "catchup_s": 0.62,
+              "transactions": 287256
+            },
+            {
+              "mode": "plain",
+              "run": 3,
+              "tps": 9674.938056,
+              "latency_ms": 0.824,
+              "stddev_ms": 0.557,
+              "catchup_s": 0.618,
+              "transactions": 290222
+            },
+            {
+              "mode": "plain",
+              "run": 4,
+              "tps": 9700.895634,
+              "latency_ms": 0.822,
+              "stddev_ms": 0.586,
+              "catchup_s": 0.61,
+              "transactions": 291033
+            },
+            {
+              "mode": "plain",
+              "run": 5,
+              "tps": 9700.322397,
+              "latency_ms": 0.822,
+              "stddev_ms": 0.504,
+              "catchup_s": 0.617,
+              "transactions": 291012
+            },
+            {
+              "mode": "plain",
+              "run": 6,
+              "tps": 9371.989738,
+              "latency_ms": 0.85,
+              "stddev_ms": 0.538,
+              "catchup_s": 0.593,
+              "transactions": 281106
+            },
+            {
+              "mode": "pgduet",
+              "run": 1,
+              "tps": 7940.614022,
+              "latency_ms": 1.005,
+              "stddev_ms": 0.718,
+              "catchup_s": 0.613,
+              "transactions": 238203
+            },
+            {
+              "mode": "pgduet",
+              "run": 2,
+              "tps": 7879.679324,
+              "latency_ms": 1.012,
+              "stddev_ms": 0.895,
+              "catchup_s": 0.591,
+              "transactions": 236366
+            },
+            {
+              "mode": "pgduet",
+              "run": 3,
+              "tps": 7542.731691,
+              "latency_ms": 1.058,
+              "stddev_ms": 0.93,
+              "catchup_s": 0.606,
+              "transactions": 226288
+            },
+            {
+              "mode": "pgduet",
+              "run": 4,
+              "tps": 7950.706321,
+              "latency_ms": 1.003,
+              "stddev_ms": 1.093,
+              "catchup_s": 0.611,
+              "transactions": 238495
+            },
+            {
+              "mode": "pgduet",
+              "run": 5,
+              "tps": 8363.588823,
+              "latency_ms": 0.954,
+              "stddev_ms": 0.769,
+              "catchup_s": 0.649,
+              "transactions": 250899
+            },
+            {
+              "mode": "pgduet",
+              "run": 6,
+              "tps": 8203.3192,
+              "latency_ms": 0.972,
+              "stddev_ms": 0.976,
+              "catchup_s": 0.626,
+              "transactions": 246107
+            }
+          ],
+          "summary": {
+            "none": {
+              "tps": 10127.05136,
+              "latency_ms": 0.786,
+              "catchup_s": null,
+              "min_tps": 10114.276746,
+              "max_tps": 10230.642583,
+              "all_transactions": 1831230
+            },
+            "plain": {
+              "tps": 9674.938056,
+              "latency_ms": 0.824,
+              "catchup_s": 0.617,
+              "min_tps": 9371.989738,
+              "max_tps": 9700.895634,
+              "all_transactions": 1729967
+            },
+            "pgduet": {
+              "tps": 7950.706321,
+              "latency_ms": 1.003,
+              "catchup_s": 0.611,
+              "min_tps": 7542.731691,
+              "max_tps": 8363.588823,
+              "all_transactions": 1436358
+            }
+          },
+          "tps_change_from_plain_pct": -17.82,
+          "final_pgduet_verify": {
+            "accounts": {
+              "rows": 1000000,
+              "hash": "576104535317233025965507"
+            },
+            "branches": {
+              "rows": 10,
+              "hash": "6825234436831945710"
+            },
+            "history": {
+              "rows": 1436358,
+              "hash": "828000652839502220532128"
+            },
+            "tellers": {
+              "rows": 100,
+              "hash": "59938502470291666052"
+            }
+          }
+        },
+        {
+          "order": [
+            "pgduet",
+            "plain",
+            "none"
+          ],
+          "tsv_sha256": "590b05583a095af1298dc3f6521df159973b9c19ca8b8a39d0dfefb8643467ac",
+          "samples": [
+            {
+              "mode": "pgduet",
+              "run": 1,
+              "tps": 8481.155506,
+              "latency_ms": 0.94,
+              "stddev_ms": 1.144,
+              "catchup_s": 0.624,
+              "transactions": 254473
+            },
+            {
+              "mode": "pgduet",
+              "run": 2,
+              "tps": 8722.021945,
+              "latency_ms": 0.914,
+              "stddev_ms": 0.635,
+              "catchup_s": 0.617,
+              "transactions": 261673
+            },
+            {
+              "mode": "pgduet",
+              "run": 3,
+              "tps": 8585.187406,
+              "latency_ms": 0.929,
+              "stddev_ms": 0.758,
+              "catchup_s": 0.636,
+              "transactions": 257581
+            },
+            {
+              "mode": "pgduet",
+              "run": 4,
+              "tps": 8492.551169,
+              "latency_ms": 0.939,
+              "stddev_ms": 0.677,
+              "catchup_s": 0.598,
+              "transactions": 254792
+            },
+            {
+              "mode": "pgduet",
+              "run": 5,
+              "tps": 7627.100043,
+              "latency_ms": 1.046,
+              "stddev_ms": 0.866,
+              "catchup_s": 0.58,
+              "transactions": 228994
+            },
+            {
+              "mode": "pgduet",
+              "run": 6,
+              "tps": 8237.856349,
+              "latency_ms": 0.968,
+              "stddev_ms": 0.68,
+              "catchup_s": 0.641,
+              "transactions": 247155
+            },
+            {
+              "mode": "plain",
+              "run": 1,
+              "tps": 8901.149909,
+              "latency_ms": 0.896,
+              "stddev_ms": 0.742,
+              "catchup_s": 0.544,
+              "transactions": 267051
+            },
+            {
+              "mode": "plain",
+              "run": 2,
+              "tps": 9232.600602,
+              "latency_ms": 0.864,
+              "stddev_ms": 0.774,
+              "catchup_s": 0.616,
+              "transactions": 276949
+            },
+            {
+              "mode": "plain",
+              "run": 3,
+              "tps": 9271.017869,
+              "latency_ms": 0.86,
+              "stddev_ms": 0.764,
+              "catchup_s": 0.603,
+              "transactions": 278124
+            },
+            {
+              "mode": "plain",
+              "run": 4,
+              "tps": 9206.162255,
+              "latency_ms": 0.866,
+              "stddev_ms": 0.767,
+              "catchup_s": 0.619,
+              "transactions": 276186
+            },
+            {
+              "mode": "plain",
+              "run": 5,
+              "tps": 9118.731403,
+              "latency_ms": 0.874,
+              "stddev_ms": 0.878,
+              "catchup_s": 0.629,
+              "transactions": 273569
+            },
+            {
+              "mode": "plain",
+              "run": 6,
+              "tps": 9033.799226,
+              "latency_ms": 0.882,
+              "stddev_ms": 0.776,
+              "catchup_s": 0.625,
+              "transactions": 271029
+            },
+            {
+              "mode": "none",
+              "run": 1,
+              "tps": 9841.166816,
+              "latency_ms": 0.809,
+              "stddev_ms": 1.057,
+              "catchup_s": null,
+              "transactions": 295239
+            },
+            {
+              "mode": "none",
+              "run": 2,
+              "tps": 10101.86509,
+              "latency_ms": 0.788,
+              "stddev_ms": 0.37,
+              "catchup_s": null,
+              "transactions": 303018
+            },
+            {
+              "mode": "none",
+              "run": 3,
+              "tps": 9929.916609,
+              "latency_ms": 0.802,
+              "stddev_ms": 0.44,
+              "catchup_s": null,
+              "transactions": 297876
+            },
+            {
+              "mode": "none",
+              "run": 4,
+              "tps": 10056.814924,
+              "latency_ms": 0.792,
+              "stddev_ms": 0.403,
+              "catchup_s": null,
+              "transactions": 301696
+            },
+            {
+              "mode": "none",
+              "run": 5,
+              "tps": 10044.631249,
+              "latency_ms": 0.793,
+              "stddev_ms": 0.451,
+              "catchup_s": null,
+              "transactions": 301308
+            },
+            {
+              "mode": "none",
+              "run": 6,
+              "tps": 10078.174943,
+              "latency_ms": 0.79,
+              "stddev_ms": 0.413,
+              "catchup_s": null,
+              "transactions": 302330
+            }
+          ],
+          "summary": {
+            "pgduet": {
+              "tps": 8492.551169,
+              "latency_ms": 0.939,
+              "catchup_s": 0.617,
+              "min_tps": 7627.100043,
+              "max_tps": 8722.021945,
+              "all_transactions": 1504668
+            },
+            "plain": {
+              "tps": 9206.162255,
+              "latency_ms": 0.866,
+              "catchup_s": 0.619,
+              "min_tps": 9033.799226,
+              "max_tps": 9271.017869,
+              "all_transactions": 1642908
+            },
+            "none": {
+              "tps": 10056.814924,
+              "latency_ms": 0.792,
+              "catchup_s": null,
+              "min_tps": 9929.916609,
+              "max_tps": 10101.86509,
+              "all_transactions": 1801467
+            }
+          },
+          "tps_change_from_plain_pct": -7.75,
+          "final_pgduet_verify": {
+            "accounts": {
+              "rows": 1000000,
+              "hash": "576560065309733744663374"
+            },
+            "branches": {
+              "rows": 10,
+              "hash": "6825234436831945710"
+            },
+            "history": {
+              "rows": 1504668,
+              "hash": "867157565359929370397182"
+            },
+            "tellers": {
+              "rows": 100,
+              "hash": "59938502470291666052"
+            }
+          }
+        },
+        {
+          "order": [
+            "plain",
+            "pgduet",
+            "none"
+          ],
+          "tsv_sha256": "eec7a913c6675b702673544367ec2e84571af8313f379b5df0397e3c3aedd777",
+          "samples": [
+            {
+              "mode": "plain",
+              "run": 1,
+              "tps": 9663.718618,
+              "latency_ms": 0.825,
+              "stddev_ms": 0.459,
+              "catchup_s": 0.611,
+              "transactions": 289921
+            },
+            {
+              "mode": "plain",
+              "run": 2,
+              "tps": 9128.772112,
+              "latency_ms": 0.873,
+              "stddev_ms": 0.507,
+              "catchup_s": 0.625,
+              "transactions": 273872
+            },
+            {
+              "mode": "plain",
+              "run": 3,
+              "tps": 9761.751499,
+              "latency_ms": 0.816,
+              "stddev_ms": 0.499,
+              "catchup_s": 0.44,
+              "transactions": 292897
+            },
+            {
+              "mode": "plain",
+              "run": 4,
+              "tps": 9768.96232,
+              "latency_ms": 0.816,
+              "stddev_ms": 0.552,
+              "catchup_s": 0.626,
+              "transactions": 293079
+            },
+            {
+              "mode": "plain",
+              "run": 5,
+              "tps": 9728.523528,
+              "latency_ms": 0.819,
+              "stddev_ms": 0.56,
+              "catchup_s": 0.606,
+              "transactions": 291881
+            },
+            {
+              "mode": "plain",
+              "run": 6,
+              "tps": 9709.58701,
+              "latency_ms": 0.821,
+              "stddev_ms": 0.533,
+              "catchup_s": 0.604,
+              "transactions": 291303
+            },
+            {
+              "mode": "pgduet",
+              "run": 1,
+              "tps": 7857.713866,
+              "latency_ms": 1.015,
+              "stddev_ms": 0.925,
+              "catchup_s": 0.595,
+              "transactions": 235708
+            },
+            {
+              "mode": "pgduet",
+              "run": 2,
+              "tps": 7571.724762,
+              "latency_ms": 1.054,
+              "stddev_ms": 1.036,
+              "catchup_s": 0.624,
+              "transactions": 227181
+            },
+            {
+              "mode": "pgduet",
+              "run": 3,
+              "tps": 8177.622505,
+              "latency_ms": 0.975,
+              "stddev_ms": 0.916,
+              "catchup_s": 0.627,
+              "transactions": 245344
+            },
+            {
+              "mode": "pgduet",
+              "run": 4,
+              "tps": 8110.655563,
+              "latency_ms": 0.984,
+              "stddev_ms": 1.078,
+              "catchup_s": 0.629,
+              "transactions": 243296
+            },
+            {
+              "mode": "pgduet",
+              "run": 5,
+              "tps": 8120.397802,
+              "latency_ms": 0.982,
+              "stddev_ms": 0.996,
+              "catchup_s": 0.624,
+              "transactions": 243618
+            },
+            {
+              "mode": "pgduet",
+              "run": 6,
+              "tps": 8036.992748,
+              "latency_ms": 0.993,
+              "stddev_ms": 1.04,
+              "catchup_s": 0.62,
+              "transactions": 241091
+            },
+            {
+              "mode": "none",
+              "run": 1,
+              "tps": 9531.624311,
+              "latency_ms": 0.836,
+              "stddev_ms": 0.566,
+              "catchup_s": null,
+              "transactions": 285942
+            },
+            {
+              "mode": "none",
+              "run": 2,
+              "tps": 9806.985314,
+              "latency_ms": 0.812,
+              "stddev_ms": 0.507,
+              "catchup_s": null,
+              "transactions": 294239
+            },
+            {
+              "mode": "none",
+              "run": 3,
+              "tps": 9257.096829,
+              "latency_ms": 0.86,
+              "stddev_ms": 0.604,
+              "catchup_s": null,
+              "transactions": 277702
+            },
+            {
+              "mode": "none",
+              "run": 4,
+              "tps": 9342.438627,
+              "latency_ms": 0.853,
+              "stddev_ms": 0.536,
+              "catchup_s": null,
+              "transactions": 280273
+            },
+            {
+              "mode": "none",
+              "run": 5,
+              "tps": 8863.568672,
+              "latency_ms": 0.899,
+              "stddev_ms": 0.624,
+              "catchup_s": null,
+              "transactions": 265869
+            },
+            {
+              "mode": "none",
+              "run": 6,
+              "tps": 9181.41493,
+              "latency_ms": 0.868,
+              "stddev_ms": 0.612,
+              "catchup_s": null,
+              "transactions": 275409
+            }
+          ],
+          "summary": {
+            "plain": {
+              "tps": 9728.523528,
+              "latency_ms": 0.819,
+              "catchup_s": 0.606,
+              "min_tps": 9128.772112,
+              "max_tps": 9768.96232,
+              "all_transactions": 1732953
+            },
+            "pgduet": {
+              "tps": 8110.655563,
+              "latency_ms": 0.984,
+              "catchup_s": 0.624,
+              "min_tps": 7571.724762,
+              "max_tps": 8177.622505,
+              "all_transactions": 1436238
+            },
+            "none": {
+              "tps": 9257.096829,
+              "latency_ms": 0.86,
+              "catchup_s": null,
+              "min_tps": 8863.568672,
+              "max_tps": 9806.985314,
+              "all_transactions": 1679434
+            }
+          },
+          "tps_change_from_plain_pct": -16.63,
+          "final_pgduet_verify": {
+            "accounts": {
+              "rows": 1000000,
+              "hash": "576806250724374679850306"
+            },
+            "branches": {
+              "rows": 10,
+              "hash": "6825234436831945710"
+            },
+            "history": {
+              "rows": 1436238,
+              "hash": "827778290055990240296268"
+            },
+            "tellers": {
+              "rows": 100,
+              "hash": "59938502470291666052"
+            }
+          }
+        },
+        {
+          "order": [
+            "none",
+            "pgduet",
+            "plain"
+          ],
+          "tsv_sha256": "363c01649f855ef5aeed8f0adb93c05adf9dcfa38875e2f341becad1f2ea7518",
+          "samples": [
+            {
+              "mode": "none",
+              "run": 1,
+              "tps": 10118.302158,
+              "latency_ms": 0.787,
+              "stddev_ms": 0.32,
+              "catchup_s": null,
+              "transactions": 303523
+            },
+            {
+              "mode": "none",
+              "run": 2,
+              "tps": 10206.268858,
+              "latency_ms": 0.78,
+              "stddev_ms": 0.306,
+              "catchup_s": null,
+              "transactions": 306167
+            },
+            {
+              "mode": "none",
+              "run": 3,
+              "tps": 10326.053602,
+              "latency_ms": 0.771,
+              "stddev_ms": 0.317,
+              "catchup_s": null,
+              "transactions": 309750
+            },
+            {
+              "mode": "none",
+              "run": 4,
+              "tps": 10057.248744,
+              "latency_ms": 0.792,
+              "stddev_ms": 0.756,
+              "catchup_s": null,
+              "transactions": 301703
+            },
+            {
+              "mode": "none",
+              "run": 5,
+              "tps": 10265.251047,
+              "latency_ms": 0.776,
+              "stddev_ms": 0.455,
+              "catchup_s": null,
+              "transactions": 307930
+            },
+            {
+              "mode": "none",
+              "run": 6,
+              "tps": 10188.594746,
+              "latency_ms": 0.782,
+              "stddev_ms": 0.574,
+              "catchup_s": null,
+              "transactions": 305628
+            },
+            {
+              "mode": "pgduet",
+              "run": 1,
+              "tps": 8361.234502,
+              "latency_ms": 0.954,
+              "stddev_ms": 0.851,
+              "catchup_s": 0.633,
+              "transactions": 250854
+            },
+            {
+              "mode": "pgduet",
+              "run": 2,
+              "tps": 8442.091943,
+              "latency_ms": 0.945,
+              "stddev_ms": 0.922,
+              "catchup_s": 0.622,
+              "transactions": 253255
+            },
+            {
+              "mode": "pgduet",
+              "run": 3,
+              "tps": 8659.495508,
+              "latency_ms": 0.921,
+              "stddev_ms": 0.76,
+              "catchup_s": 0.624,
+              "transactions": 259763
+            },
+            {
+              "mode": "pgduet",
+              "run": 4,
+              "tps": 8501.716823,
+              "latency_ms": 0.938,
+              "stddev_ms": 0.89,
+              "catchup_s": 0.624,
+              "transactions": 255058
+            },
+            {
+              "mode": "pgduet",
+              "run": 5,
+              "tps": 8616.454447,
+              "latency_ms": 0.926,
+              "stddev_ms": 1.009,
+              "catchup_s": 0.599,
+              "transactions": 258502
+            },
+            {
+              "mode": "pgduet",
+              "run": 6,
+              "tps": 8401.497553,
+              "latency_ms": 0.949,
+              "stddev_ms": 1.075,
+              "catchup_s": 0.634,
+              "transactions": 252055
+            },
+            {
+              "mode": "plain",
+              "run": 1,
+              "tps": 9024.183881,
+              "latency_ms": 0.883,
+              "stddev_ms": 0.766,
+              "catchup_s": 0.614,
+              "transactions": 270697
+            },
+            {
+              "mode": "plain",
+              "run": 2,
+              "tps": 9237.971221,
+              "latency_ms": 0.863,
+              "stddev_ms": 0.792,
+              "catchup_s": 0.622,
+              "transactions": 277102
+            },
+            {
+              "mode": "plain",
+              "run": 3,
+              "tps": 9122.391446,
+              "latency_ms": 0.874,
+              "stddev_ms": 0.853,
+              "catchup_s": 0.663,
+              "transactions": 273646
+            },
+            {
+              "mode": "plain",
+              "run": 4,
+              "tps": 9078.276551,
+              "latency_ms": 0.878,
+              "stddev_ms": 0.99,
+              "catchup_s": 0.258,
+              "transactions": 272385
+            },
+            {
+              "mode": "plain",
+              "run": 5,
+              "tps": 8963.753218,
+              "latency_ms": 0.889,
+              "stddev_ms": 0.898,
+              "catchup_s": 0.63,
+              "transactions": 268888
+            },
+            {
+              "mode": "plain",
+              "run": 6,
+              "tps": 9086.356467,
+              "latency_ms": 0.877,
+              "stddev_ms": 0.982,
+              "catchup_s": 0.458,
+              "transactions": 272615
+            }
+          ],
+          "summary": {
+            "none": {
+              "tps": 10206.268858,
+              "latency_ms": 0.78,
+              "catchup_s": null,
+              "min_tps": 10057.248744,
+              "max_tps": 10326.053602,
+              "all_transactions": 1834701
+            },
+            "pgduet": {
+              "tps": 8501.716823,
+              "latency_ms": 0.938,
+              "catchup_s": 0.624,
+              "min_tps": 8401.497553,
+              "max_tps": 8659.495508,
+              "all_transactions": 1529487
+            },
+            "plain": {
+              "tps": 9086.356467,
+              "latency_ms": 0.877,
+              "catchup_s": 0.622,
+              "min_tps": 8963.753218,
+              "max_tps": 9237.971221,
+              "all_transactions": 1635333
+            }
+          },
+          "tps_change_from_plain_pct": -6.43,
+          "final_pgduet_verify": {
+            "accounts": {
+              "rows": 1000000,
+              "hash": "576301068761432060343055"
+            },
+            "branches": {
+              "rows": 10,
+              "hash": "6825234436831945710"
+            },
+            "history": {
+              "rows": 1529487,
+              "hash": "881749567228081219072425"
+            },
+            "tellers": {
+              "rows": 100,
+              "hash": "59938502470291666052"
+            }
+          }
+        },
+        {
+          "order": [
+            "pgduet",
+            "none",
+            "plain"
+          ],
+          "tsv_sha256": "30baab09bf80c96122fc97fd75e42344a20efa3729ee9e75b06acf87db6f5a3d",
+          "samples": [
+            {
+              "mode": "pgduet",
+              "run": 1,
+              "tps": 8414.417101,
+              "latency_ms": 0.948,
+              "stddev_ms": 0.747,
+              "catchup_s": 0.62,
+              "transactions": 252413
+            },
+            {
+              "mode": "pgduet",
+              "run": 2,
+              "tps": 8637.327548,
+              "latency_ms": 0.923,
+              "stddev_ms": 0.762,
+              "catchup_s": 0.618,
+              "transactions": 259107
+            },
+            {
+              "mode": "pgduet",
+              "run": 3,
+              "tps": 7933.621867,
+              "latency_ms": 1.005,
+              "stddev_ms": 0.883,
+              "catchup_s": 0.607,
+              "transactions": 238023
+            },
+            {
+              "mode": "pgduet",
+              "run": 4,
+              "tps": 7418.749678,
+              "latency_ms": 1.075,
+              "stddev_ms": 0.756,
+              "catchup_s": 0.588,
+              "transactions": 222547
+            },
+            {
+              "mode": "pgduet",
+              "run": 5,
+              "tps": 8527.667641,
+              "latency_ms": 0.935,
+              "stddev_ms": 0.728,
+              "catchup_s": 0.619,
+              "transactions": 255809
+            },
+            {
+              "mode": "pgduet",
+              "run": 6,
+              "tps": 8612.990141,
+              "latency_ms": 0.926,
+              "stddev_ms": 0.76,
+              "catchup_s": 0.609,
+              "transactions": 258406
+            },
+            {
+              "mode": "none",
+              "run": 1,
+              "tps": 9850.206505,
+              "latency_ms": 0.808,
+              "stddev_ms": 0.422,
+              "catchup_s": null,
+              "transactions": 295521
+            },
+            {
+              "mode": "none",
+              "run": 2,
+              "tps": 10027.237303,
+              "latency_ms": 0.794,
+              "stddev_ms": 0.386,
+              "catchup_s": null,
+              "transactions": 300788
+            },
+            {
+              "mode": "none",
+              "run": 3,
+              "tps": 9921.845149,
+              "latency_ms": 0.803,
+              "stddev_ms": 0.464,
+              "catchup_s": null,
+              "transactions": 297661
+            },
+            {
+              "mode": "none",
+              "run": 4,
+              "tps": 9955.071283,
+              "latency_ms": 0.8,
+              "stddev_ms": 0.474,
+              "catchup_s": null,
+              "transactions": 298623
+            },
+            {
+              "mode": "none",
+              "run": 5,
+              "tps": 9910.805517,
+              "latency_ms": 0.804,
+              "stddev_ms": 0.534,
+              "catchup_s": null,
+              "transactions": 297327
+            },
+            {
+              "mode": "none",
+              "run": 6,
+              "tps": 9974.562208,
+              "latency_ms": 0.798,
+              "stddev_ms": 0.406,
+              "catchup_s": null,
+              "transactions": 299255
+            },
+            {
+              "mode": "plain",
+              "run": 1,
+              "tps": 9160.23404,
+              "latency_ms": 0.87,
+              "stddev_ms": 0.676,
+              "catchup_s": 0.628,
+              "transactions": 274785
+            },
+            {
+              "mode": "plain",
+              "run": 2,
+              "tps": 9583.493108,
+              "latency_ms": 0.832,
+              "stddev_ms": 0.505,
+              "catchup_s": 0.611,
+              "transactions": 287486
+            },
+            {
+              "mode": "plain",
+              "run": 3,
+              "tps": 9361.033821,
+              "latency_ms": 0.851,
+              "stddev_ms": 0.666,
+              "catchup_s": 0.632,
+              "transactions": 280845
+            },
+            {
+              "mode": "plain",
+              "run": 4,
+              "tps": 9443.695056,
+              "latency_ms": 0.844,
+              "stddev_ms": 0.71,
+              "catchup_s": 0.48,
+              "transactions": 283528
+            },
+            {
+              "mode": "plain",
+              "run": 5,
+              "tps": 9444.651404,
+              "latency_ms": 0.844,
+              "stddev_ms": 0.78,
+              "catchup_s": 0.632,
+              "transactions": 283369
+            },
+            {
+              "mode": "plain",
+              "run": 6,
+              "tps": 9393.905336,
+              "latency_ms": 0.849,
+              "stddev_ms": 0.84,
+              "catchup_s": 0.632,
+              "transactions": 281837
+            }
+          ],
+          "summary": {
+            "pgduet": {
+              "tps": 8527.667641,
+              "latency_ms": 0.935,
+              "catchup_s": 0.609,
+              "min_tps": 7418.749678,
+              "max_tps": 8637.327548,
+              "all_transactions": 1486305
+            },
+            "none": {
+              "tps": 9955.071283,
+              "latency_ms": 0.8,
+              "catchup_s": null,
+              "min_tps": 9910.805517,
+              "max_tps": 10027.237303,
+              "all_transactions": 1789175
+            },
+            "plain": {
+              "tps": 9443.695056,
+              "latency_ms": 0.844,
+              "catchup_s": 0.632,
+              "min_tps": 9361.033821,
+              "max_tps": 9583.493108,
+              "all_transactions": 1691850
+            }
+          },
+          "tps_change_from_plain_pct": -9.7,
+          "final_pgduet_verify": {
+            "accounts": {
+              "rows": 1000000,
+              "hash": "576562093095517231415032"
+            },
+            "branches": {
+              "rows": 10,
+              "hash": "6825234436831945710"
+            },
+            "history": {
+              "rows": 1486305,
+              "hash": "857312909919217163573718"
+            },
+            "tellers": {
+              "rows": 100,
+              "hash": "59938502470291666052"
+            }
+          }
+        },
+        {
+          "order": [
+            "plain",
+            "none",
+            "pgduet"
+          ],
+          "tsv_sha256": "95d62f83c2710230f50dacb78f1b96af8d68140acba4d5d15ff7ae786a5ebe68",
+          "samples": [
+            {
+              "mode": "plain",
+              "run": 1,
+              "tps": 9656.130853,
+              "latency_ms": 0.825,
+              "stddev_ms": 0.465,
+              "catchup_s": 0.606,
+              "transactions": 289697
+            },
+            {
+              "mode": "plain",
+              "run": 2,
+              "tps": 9772.050383,
+              "latency_ms": 0.816,
+              "stddev_ms": 0.542,
+              "catchup_s": 0.627,
+              "transactions": 293147
+            },
+            {
+              "mode": "plain",
+              "run": 3,
+              "tps": 9830.431924,
+              "latency_ms": 0.811,
+              "stddev_ms": 0.533,
+              "catchup_s": 0.416,
+              "transactions": 294925
+            },
+            {
+              "mode": "plain",
+              "run": 4,
+              "tps": 9673.652188,
+              "latency_ms": 0.824,
+              "stddev_ms": 0.718,
+              "catchup_s": 0.619,
+              "transactions": 290229
+            },
+            {
+              "mode": "plain",
+              "run": 5,
+              "tps": 9599.16095,
+              "latency_ms": 0.83,
+              "stddev_ms": 0.538,
+              "catchup_s": 0.63,
+              "transactions": 287953
+            },
+            {
+              "mode": "plain",
+              "run": 6,
+              "tps": 9738.667414,
+              "latency_ms": 0.818,
+              "stddev_ms": 0.51,
+              "catchup_s": 0.441,
+              "transactions": 292178
+            },
+            {
+              "mode": "none",
+              "run": 1,
+              "tps": 10043.264694,
+              "latency_ms": 0.793,
+              "stddev_ms": 0.449,
+              "catchup_s": null,
+              "transactions": 301314
+            },
+            {
+              "mode": "none",
+              "run": 2,
+              "tps": 10243.101553,
+              "latency_ms": 0.777,
+              "stddev_ms": 0.385,
+              "catchup_s": null,
+              "transactions": 307471
+            },
+            {
+              "mode": "none",
+              "run": 3,
+              "tps": 9957.401241,
+              "latency_ms": 0.8,
+              "stddev_ms": 0.417,
+              "catchup_s": null,
+              "transactions": 298691
+            },
+            {
+              "mode": "none",
+              "run": 4,
+              "tps": 10259.978324,
+              "latency_ms": 0.776,
+              "stddev_ms": 0.323,
+              "catchup_s": null,
+              "transactions": 307767
+            },
+            {
+              "mode": "none",
+              "run": 5,
+              "tps": 10067.805788,
+              "latency_ms": 0.791,
+              "stddev_ms": 0.419,
+              "catchup_s": null,
+              "transactions": 301998
+            },
+            {
+              "mode": "none",
+              "run": 6,
+              "tps": 10166.686941,
+              "latency_ms": 0.783,
+              "stddev_ms": 0.319,
+              "catchup_s": null,
+              "transactions": 304969
+            },
+            {
+              "mode": "pgduet",
+              "run": 1,
+              "tps": 8142.210757,
+              "latency_ms": 0.98,
+              "stddev_ms": 0.786,
+              "catchup_s": 0.642,
+              "transactions": 244268
+            },
+            {
+              "mode": "pgduet",
+              "run": 2,
+              "tps": 8179.198222,
+              "latency_ms": 0.975,
+              "stddev_ms": 0.845,
+              "catchup_s": 0.636,
+              "transactions": 245374
+            },
+            {
+              "mode": "pgduet",
+              "run": 3,
+              "tps": 8272.94809,
+              "latency_ms": 0.964,
+              "stddev_ms": 0.822,
+              "catchup_s": 0.625,
+              "transactions": 248200
+            },
+            {
+              "mode": "pgduet",
+              "run": 4,
+              "tps": 8110.206666,
+              "latency_ms": 0.984,
+              "stddev_ms": 1.033,
+              "catchup_s": 0.62,
+              "transactions": 243275
+            },
+            {
+              "mode": "pgduet",
+              "run": 5,
+              "tps": 8293.101077,
+              "latency_ms": 0.962,
+              "stddev_ms": 0.873,
+              "catchup_s": 0.441,
+              "transactions": 248810
+            },
+            {
+              "mode": "pgduet",
+              "run": 6,
+              "tps": 8072.599805,
+              "latency_ms": 0.988,
+              "stddev_ms": 1.022,
+              "catchup_s": 0.619,
+              "transactions": 242208
+            }
+          ],
+          "summary": {
+            "plain": {
+              "tps": 9738.667414,
+              "latency_ms": 0.818,
+              "catchup_s": 0.619,
+              "min_tps": 9599.16095,
+              "max_tps": 9830.431924,
+              "all_transactions": 1748129
+            },
+            "none": {
+              "tps": 10166.686941,
+              "latency_ms": 0.783,
+              "catchup_s": null,
+              "min_tps": 9957.401241,
+              "max_tps": 10259.978324,
+              "all_transactions": 1822210
+            },
+            "pgduet": {
+              "tps": 8179.198222,
+              "latency_ms": 0.975,
+              "catchup_s": 0.62,
+              "min_tps": 8072.599805,
+              "max_tps": 8293.101077,
+              "all_transactions": 1472135
+            }
+          },
+          "tps_change_from_plain_pct": -16.01,
+          "final_pgduet_verify": {
+            "accounts": {
+              "rows": 1000000,
+              "hash": "576073307138846454174137"
+            },
+            "branches": {
+              "rows": 10,
+              "hash": "6825234436831945710"
+            },
+            "history": {
+              "rows": 1472135,
+              "hash": "848422894982922338770544"
+            },
+            "tellers": {
+              "rows": 100,
+              "hash": "59938502470291666052"
+            }
+          }
+        }
+      ],
+      "summary": {
+        "median_tps": {
+          "none": 10091.933142,
+          "plain": 9559.316556000002,
+          "pgduet": 8335.8746955
+        },
+        "median_change_pct": -12.86,
+        "min_change_pct": -17.82,
+        "max_change_pct": -6.43,
+        "transactions_with_pgduet": 8865191,
+        "faster_count": 0
+      }
+    },
+    {
+      "label": "Ubuntu",
+      "os": "Ubuntu 24.04.5",
+      "runtime": "Docker Engine 29.1.3",
+      "architecture": "amd64",
+      "hosts": 1,
+      "link": "Docker bridge",
+      "image_id": "sha256:3950ad7c3148ca2175ef1b6c36c9efbf78957ae8fbe8b3a5d7c35af50500382f",
+      "server_version": "16.16 (Debian 16.16-1.pgdg13+1)",
+      "blocks": [
+        {
+          "order": [
+            "none",
+            "plain",
+            "pgduet"
+          ],
+          "tsv_sha256": "6bd6712580bd5707b7a186d77fbdc864c50f3debc6f2fb48cba7a0ba094d2641",
+          "samples": [
+            {
+              "mode": "none",
+              "run": 1,
+              "tps": 1029.496137,
+              "latency_ms": 7.767,
+              "stddev_ms": 2.103,
+              "catchup_s": null,
+              "transactions": 30892
+            },
+            {
+              "mode": "none",
+              "run": 2,
+              "tps": 1136.172188,
+              "latency_ms": 7.038,
+              "stddev_ms": 1.797,
+              "catchup_s": null,
+              "transactions": 34097
+            },
+            {
+              "mode": "none",
+              "run": 3,
+              "tps": 1143.345243,
+              "latency_ms": 6.994,
+              "stddev_ms": 1.602,
+              "catchup_s": null,
+              "transactions": 34304
+            },
+            {
+              "mode": "none",
+              "run": 4,
+              "tps": 1174.823245,
+              "latency_ms": 6.807,
+              "stddev_ms": 1.36,
+              "catchup_s": null,
+              "transactions": 35247
+            },
+            {
+              "mode": "none",
+              "run": 5,
+              "tps": 1161.486289,
+              "latency_ms": 6.885,
+              "stddev_ms": 1.426,
+              "catchup_s": null,
+              "transactions": 34849
+            },
+            {
+              "mode": "none",
+              "run": 6,
+              "tps": 1182.602813,
+              "latency_ms": 6.762,
+              "stddev_ms": 1.439,
+              "catchup_s": null,
+              "transactions": 35482
+            },
+            {
+              "mode": "plain",
+              "run": 1,
+              "tps": 1324.610487,
+              "latency_ms": 6.036,
+              "stddev_ms": 1.398,
+              "catchup_s": 0.702,
+              "transactions": 39746
+            },
+            {
+              "mode": "plain",
+              "run": 2,
+              "tps": 1348.445989,
+              "latency_ms": 5.929,
+              "stddev_ms": 0.899,
+              "catchup_s": 0.554,
+              "transactions": 40459
+            },
+            {
+              "mode": "plain",
+              "run": 3,
+              "tps": 1342.351316,
+              "latency_ms": 5.956,
+              "stddev_ms": 0.909,
+              "catchup_s": 0.541,
+              "transactions": 40273
+            },
+            {
+              "mode": "plain",
+              "run": 4,
+              "tps": 1339.703407,
+              "latency_ms": 5.968,
+              "stddev_ms": 0.974,
+              "catchup_s": 0.693,
+              "transactions": 40194
+            },
+            {
+              "mode": "plain",
+              "run": 5,
+              "tps": 1332.131633,
+              "latency_ms": 6.002,
+              "stddev_ms": 1.022,
+              "catchup_s": 0.684,
+              "transactions": 39968
+            },
+            {
+              "mode": "plain",
+              "run": 6,
+              "tps": 1342.968216,
+              "latency_ms": 5.955,
+              "stddev_ms": 0.902,
+              "catchup_s": 0.694,
+              "transactions": 40290
+            },
+            {
+              "mode": "pgduet",
+              "run": 1,
+              "tps": 1333.781505,
+              "latency_ms": 5.995,
+              "stddev_ms": 0.959,
+              "catchup_s": 0.539,
+              "transactions": 40018
+            },
+            {
+              "mode": "pgduet",
+              "run": 2,
+              "tps": 1296.391206,
+              "latency_ms": 6.168,
+              "stddev_ms": 1.119,
+              "catchup_s": 0.214,
+              "transactions": 38896
+            },
+            {
+              "mode": "pgduet",
+              "run": 3,
+              "tps": 1327.683305,
+              "latency_ms": 6.024,
+              "stddev_ms": 0.865,
+              "catchup_s": 0.699,
+              "transactions": 39835
+            },
+            {
+              "mode": "pgduet",
+              "run": 4,
+              "tps": 1328.049931,
+              "latency_ms": 6.021,
+              "stddev_ms": 0.946,
+              "catchup_s": 0.705,
+              "transactions": 39845
+            },
+            {
+              "mode": "pgduet",
+              "run": 5,
+              "tps": 1338.504993,
+              "latency_ms": 5.974,
+              "stddev_ms": 0.889,
+              "catchup_s": 0.537,
+              "transactions": 40164
+            },
+            {
+              "mode": "pgduet",
+              "run": 6,
+              "tps": 1322.568806,
+              "latency_ms": 6.045,
+              "stddev_ms": 0.953,
+              "catchup_s": 0.693,
+              "transactions": 39682
+            }
+          ],
+          "summary": {
+            "none": {
+              "tps": 1161.486289,
+              "latency_ms": 6.885,
+              "catchup_s": null,
+              "min_tps": 1136.172188,
+              "max_tps": 1182.602813,
+              "all_transactions": 204871
+            },
+            "plain": {
+              "tps": 1342.351316,
+              "latency_ms": 5.956,
+              "catchup_s": 0.684,
+              "min_tps": 1332.131633,
+              "max_tps": 1348.445989,
+              "all_transactions": 240930
+            },
+            "pgduet": {
+              "tps": 1327.683305,
+              "latency_ms": 6.024,
+              "catchup_s": 0.693,
+              "min_tps": 1296.391206,
+              "max_tps": 1338.504993,
+              "all_transactions": 238440
+            }
+          },
+          "tps_change_from_plain_pct": -1.09,
+          "final_pgduet_verify": {
+            "accounts": {
+              "rows": 1000000,
+              "hash": "576636981964879645363897"
+            },
+            "branches": {
+              "rows": 10,
+              "hash": "6825234436831945710"
+            },
+            "history": {
+              "rows": 238440,
+              "hash": "137269490483447899397441"
+            },
+            "tellers": {
+              "rows": 100,
+              "hash": "59938502470291666052"
+            }
+          }
+        },
+        {
+          "order": [
+            "pgduet",
+            "plain",
+            "none"
+          ],
+          "tsv_sha256": "ac73b370c7b24382a324e5f92be79fb76e775feb11b9e55d9199e23b20eeb8f8",
+          "samples": [
+            {
+              "mode": "pgduet",
+              "run": 1,
+              "tps": 1185.59506,
+              "latency_ms": 6.745,
+              "stddev_ms": 2.132,
+              "catchup_s": 0.544,
+              "transactions": 35592
+            },
+            {
+              "mode": "pgduet",
+              "run": 2,
+              "tps": 1236.603627,
+              "latency_ms": 6.466,
+              "stddev_ms": 1.732,
+              "catchup_s": 0.7,
+              "transactions": 37098
+            },
+            {
+              "mode": "pgduet",
+              "run": 3,
+              "tps": 1323.900208,
+              "latency_ms": 6.04,
+              "stddev_ms": 1.265,
+              "catchup_s": 0.578,
+              "transactions": 39722
+            },
+            {
+              "mode": "pgduet",
+              "run": 4,
+              "tps": 1334.21948,
+              "latency_ms": 5.992,
+              "stddev_ms": 0.836,
+              "catchup_s": 0.542,
+              "transactions": 40034
+            },
+            {
+              "mode": "pgduet",
+              "run": 5,
+              "tps": 1307.773742,
+              "latency_ms": 6.115,
+              "stddev_ms": 1.017,
+              "catchup_s": 0.547,
+              "transactions": 39235
+            },
+            {
+              "mode": "pgduet",
+              "run": 6,
+              "tps": 1177.656096,
+              "latency_ms": 6.789,
+              "stddev_ms": 1.929,
+              "catchup_s": 0.575,
+              "transactions": 35335
+            },
+            {
+              "mode": "plain",
+              "run": 1,
+              "tps": 1332.484298,
+              "latency_ms": 6.001,
+              "stddev_ms": 0.96,
+              "catchup_s": 0.696,
+              "transactions": 39976
+            },
+            {
+              "mode": "plain",
+              "run": 2,
+              "tps": 1313.308162,
+              "latency_ms": 6.089,
+              "stddev_ms": 1.017,
+              "catchup_s": 0.696,
+              "transactions": 39400
+            },
+            {
+              "mode": "plain",
+              "run": 3,
+              "tps": 1317.796516,
+              "latency_ms": 6.067,
+              "stddev_ms": 1.085,
+              "catchup_s": 0.689,
+              "transactions": 39536
+            },
+            {
+              "mode": "plain",
+              "run": 4,
+              "tps": 1326.448976,
+              "latency_ms": 6.028,
+              "stddev_ms": 1.119,
+              "catchup_s": 0.534,
+              "transactions": 39795
+            },
+            {
+              "mode": "plain",
+              "run": 5,
+              "tps": 1316.084251,
+              "latency_ms": 6.076,
+              "stddev_ms": 1.589,
+              "catchup_s": 0.558,
+              "transactions": 39483
+            },
+            {
+              "mode": "plain",
+              "run": 6,
+              "tps": 1211.281848,
+              "latency_ms": 6.602,
+              "stddev_ms": 1.682,
+              "catchup_s": 0.563,
+              "transactions": 36338
+            },
+            {
+              "mode": "none",
+              "run": 1,
+              "tps": 1131.491859,
+              "latency_ms": 7.068,
+              "stddev_ms": 1.827,
+              "catchup_s": null,
+              "transactions": 33949
+            },
+            {
+              "mode": "none",
+              "run": 2,
+              "tps": 1236.982628,
+              "latency_ms": 6.464,
+              "stddev_ms": 1.416,
+              "catchup_s": null,
+              "transactions": 37114
+            },
+            {
+              "mode": "none",
+              "run": 3,
+              "tps": 1298.320543,
+              "latency_ms": 6.16,
+              "stddev_ms": 1.153,
+              "catchup_s": null,
+              "transactions": 38952
+            },
+            {
+              "mode": "none",
+              "run": 4,
+              "tps": 1169.868514,
+              "latency_ms": 6.835,
+              "stddev_ms": 1.298,
+              "catchup_s": null,
+              "transactions": 35104
+            },
+            {
+              "mode": "none",
+              "run": 5,
+              "tps": 1190.805035,
+              "latency_ms": 6.715,
+              "stddev_ms": 1.493,
+              "catchup_s": null,
+              "transactions": 35729
+            },
+            {
+              "mode": "none",
+              "run": 6,
+              "tps": 1195.671517,
+              "latency_ms": 6.688,
+              "stddev_ms": 1.552,
+              "catchup_s": null,
+              "transactions": 35872
+            }
+          ],
+          "summary": {
+            "pgduet": {
+              "tps": 1307.773742,
+              "latency_ms": 6.115,
+              "catchup_s": 0.575,
+              "min_tps": 1177.656096,
+              "max_tps": 1334.21948,
+              "all_transactions": 227016
+            },
+            "plain": {
+              "tps": 1316.084251,
+              "latency_ms": 6.076,
+              "catchup_s": 0.563,
+              "min_tps": 1211.281848,
+              "max_tps": 1326.448976,
+              "all_transactions": 234528
+            },
+            "none": {
+              "tps": 1195.671517,
+              "latency_ms": 6.688,
+              "catchup_s": null,
+              "min_tps": 1169.868514,
+              "max_tps": 1298.320543,
+              "all_transactions": 216720
+            }
+          },
+          "tps_change_from_plain_pct": -0.63,
+          "final_pgduet_verify": {
+            "accounts": {
+              "rows": 1000000,
+              "hash": "576586869356782397955068"
+            },
+            "branches": {
+              "rows": 10,
+              "hash": "6825234436831945710"
+            },
+            "history": {
+              "rows": 227016,
+              "hash": "130655913600702827438130"
+            },
+            "tellers": {
+              "rows": 100,
+              "hash": "59938502470291666052"
+            }
+          }
+        },
+        {
+          "order": [
+            "plain",
+            "pgduet",
+            "none"
+          ],
+          "tsv_sha256": "e62aa390802d50b995f28480782551a9f484d9fc90c9163aa27abe2528357538",
+          "samples": [
+            {
+              "mode": "plain",
+              "run": 1,
+              "tps": 1009.27613,
+              "latency_ms": 7.923,
+              "stddev_ms": 2.317,
+              "catchup_s": 0.227,
+              "transactions": 30287
+            },
+            {
+              "mode": "plain",
+              "run": 2,
+              "tps": 1152.565888,
+              "latency_ms": 6.939,
+              "stddev_ms": 1.823,
+              "catchup_s": 0.547,
+              "transactions": 34575
+            },
+            {
+              "mode": "plain",
+              "run": 3,
+              "tps": 1213.943746,
+              "latency_ms": 6.586,
+              "stddev_ms": 1.526,
+              "catchup_s": 0.547,
+              "transactions": 36425
+            },
+            {
+              "mode": "plain",
+              "run": 4,
+              "tps": 1207.823167,
+              "latency_ms": 6.62,
+              "stddev_ms": 1.551,
+              "catchup_s": 0.555,
+              "transactions": 36243
+            },
+            {
+              "mode": "plain",
+              "run": 5,
+              "tps": 1273.082707,
+              "latency_ms": 6.282,
+              "stddev_ms": 1.763,
+              "catchup_s": 0.678,
+              "transactions": 38194
+            },
+            {
+              "mode": "plain",
+              "run": 6,
+              "tps": 1315.848634,
+              "latency_ms": 6.077,
+              "stddev_ms": 1.121,
+              "catchup_s": 0.54,
+              "transactions": 39480
+            },
+            {
+              "mode": "pgduet",
+              "run": 1,
+              "tps": 1253.086844,
+              "latency_ms": 6.381,
+              "stddev_ms": 1.314,
+              "catchup_s": 0.704,
+              "transactions": 37594
+            },
+            {
+              "mode": "pgduet",
+              "run": 2,
+              "tps": 1208.597301,
+              "latency_ms": 6.617,
+              "stddev_ms": 2.019,
+              "catchup_s": 0.693,
+              "transactions": 36258
+            },
+            {
+              "mode": "pgduet",
+              "run": 3,
+              "tps": 1238.277045,
+              "latency_ms": 6.457,
+              "stddev_ms": 1.519,
+              "catchup_s": 0.394,
+              "transactions": 37154
+            },
+            {
+              "mode": "pgduet",
+              "run": 4,
+              "tps": 1234.524244,
+              "latency_ms": 6.478,
+              "stddev_ms": 1.536,
+              "catchup_s": 0.694,
+              "transactions": 37040
+            },
+            {
+              "mode": "pgduet",
+              "run": 5,
+              "tps": 1185.493261,
+              "latency_ms": 6.746,
+              "stddev_ms": 1.723,
+              "catchup_s": 0.549,
+              "transactions": 35564
+            },
+            {
+              "mode": "pgduet",
+              "run": 6,
+              "tps": 1275.906699,
+              "latency_ms": 6.268,
+              "stddev_ms": 1.449,
+              "catchup_s": 0.695,
+              "transactions": 38279
+            },
+            {
+              "mode": "none",
+              "run": 1,
+              "tps": 1299.220934,
+              "latency_ms": 6.156,
+              "stddev_ms": 1.177,
+              "catchup_s": null,
+              "transactions": 38978
+            },
+            {
+              "mode": "none",
+              "run": 2,
+              "tps": 1291.41844,
+              "latency_ms": 6.192,
+              "stddev_ms": 1.13,
+              "catchup_s": null,
+              "transactions": 38746
+            },
+            {
+              "mode": "none",
+              "run": 3,
+              "tps": 1313.714197,
+              "latency_ms": 6.087,
+              "stddev_ms": 1.112,
+              "catchup_s": null,
+              "transactions": 39417
+            },
+            {
+              "mode": "none",
+              "run": 4,
+              "tps": 1332.364192,
+              "latency_ms": 6.002,
+              "stddev_ms": 1.001,
+              "catchup_s": null,
+              "transactions": 39977
+            },
+            {
+              "mode": "none",
+              "run": 5,
+              "tps": 1289.100602,
+              "latency_ms": 6.204,
+              "stddev_ms": 1.205,
+              "catchup_s": null,
+              "transactions": 38673
+            },
+            {
+              "mode": "none",
+              "run": 6,
+              "tps": 1169.150296,
+              "latency_ms": 6.839,
+              "stddev_ms": 1.674,
+              "catchup_s": null,
+              "transactions": 35081
+            }
+          ],
+          "summary": {
+            "plain": {
+              "tps": 1213.943746,
+              "latency_ms": 6.586,
+              "catchup_s": 0.547,
+              "min_tps": 1152.565888,
+              "max_tps": 1315.848634,
+              "all_transactions": 215204
+            },
+            "pgduet": {
+              "tps": 1234.524244,
+              "latency_ms": 6.478,
+              "catchup_s": 0.693,
+              "min_tps": 1185.493261,
+              "max_tps": 1275.906699,
+              "all_transactions": 221889
+            },
+            "none": {
+              "tps": 1291.41844,
+              "latency_ms": 6.192,
+              "catchup_s": null,
+              "min_tps": 1169.150296,
+              "max_tps": 1332.364192,
+              "all_transactions": 230872
+            }
+          },
+          "tps_change_from_plain_pct": 1.7,
+          "final_pgduet_verify": {
+            "accounts": {
+              "rows": 1000000,
+              "hash": "576608418404650323291486"
+            },
+            "branches": {
+              "rows": 10,
+              "hash": "6825234436831945710"
+            },
+            "history": {
+              "rows": 221889,
+              "hash": "127732334698545583642336"
+            },
+            "tellers": {
+              "rows": 100,
+              "hash": "59938502470291666052"
+            }
+          }
+        },
+        {
+          "order": [
+            "none",
+            "pgduet",
+            "plain"
+          ],
+          "tsv_sha256": "76c7e6378ea45cf401bda17a3bf0b9d72b02e7efe88fe4032c63abf6843495f6",
+          "samples": [
+            {
+              "mode": "none",
+              "run": 1,
+              "tps": 1143.14391,
+              "latency_ms": 6.996,
+              "stddev_ms": 2.013,
+              "catchup_s": null,
+              "transactions": 34296
+            },
+            {
+              "mode": "none",
+              "run": 2,
+              "tps": 1274.28335,
+              "latency_ms": 6.276,
+              "stddev_ms": 1.253,
+              "catchup_s": null,
+              "transactions": 38233
+            },
+            {
+              "mode": "none",
+              "run": 3,
+              "tps": 1288.389642,
+              "latency_ms": 6.206,
+              "stddev_ms": 1.277,
+              "catchup_s": null,
+              "transactions": 38657
+            },
+            {
+              "mode": "none",
+              "run": 4,
+              "tps": 1260.625864,
+              "latency_ms": 6.343,
+              "stddev_ms": 1.247,
+              "catchup_s": null,
+              "transactions": 37820
+            },
+            {
+              "mode": "none",
+              "run": 5,
+              "tps": 1111.642448,
+              "latency_ms": 7.194,
+              "stddev_ms": 1.75,
+              "catchup_s": null,
+              "transactions": 33356
+            },
+            {
+              "mode": "none",
+              "run": 6,
+              "tps": 1081.060362,
+              "latency_ms": 7.397,
+              "stddev_ms": 1.711,
+              "catchup_s": null,
+              "transactions": 32434
+            },
+            {
+              "mode": "pgduet",
+              "run": 1,
+              "tps": 1037.977097,
+              "latency_ms": 7.704,
+              "stddev_ms": 1.992,
+              "catchup_s": 0.543,
+              "transactions": 31145
+            },
+            {
+              "mode": "pgduet",
+              "run": 2,
+              "tps": 1190.816871,
+              "latency_ms": 6.716,
+              "stddev_ms": 1.879,
+              "catchup_s": 0.689,
+              "transactions": 35728
+            },
+            {
+              "mode": "pgduet",
+              "run": 3,
+              "tps": 1289.001615,
+              "latency_ms": 6.204,
+              "stddev_ms": 1.163,
+              "catchup_s": 0.692,
+              "transactions": 38672
+            },
+            {
+              "mode": "pgduet",
+              "run": 4,
+              "tps": 964.169457,
+              "latency_ms": 8.294,
+              "stddev_ms": 2.377,
+              "catchup_s": 0.56,
+              "transactions": 28930
+            },
+            {
+              "mode": "pgduet",
+              "run": 5,
+              "tps": 1079.686388,
+              "latency_ms": 7.406,
+              "stddev_ms": 1.916,
+              "catchup_s": 0.564,
+              "transactions": 32395
+            },
+            {
+              "mode": "pgduet",
+              "run": 6,
+              "tps": 1045.083922,
+              "latency_ms": 7.65,
+              "stddev_ms": 1.984,
+              "catchup_s": 0.698,
+              "transactions": 31364
+            },
+            {
+              "mode": "plain",
+              "run": 1,
+              "tps": 1214.790595,
+              "latency_ms": 6.582,
+              "stddev_ms": 1.829,
+              "catchup_s": 0.699,
+              "transactions": 36448
+            },
+            {
+              "mode": "plain",
+              "run": 2,
+              "tps": 1169.813505,
+              "latency_ms": 6.836,
+              "stddev_ms": 1.792,
+              "catchup_s": 0.698,
+              "transactions": 35098
+            },
+            {
+              "mode": "plain",
+              "run": 3,
+              "tps": 1277.745377,
+              "latency_ms": 6.258,
+              "stddev_ms": 1.251,
+              "catchup_s": 0.555,
+              "transactions": 38338
+            },
+            {
+              "mode": "plain",
+              "run": 4,
+              "tps": 913.556218,
+              "latency_ms": 8.753,
+              "stddev_ms": 2.371,
+              "catchup_s": 0.54,
+              "transactions": 27410
+            },
+            {
+              "mode": "plain",
+              "run": 5,
+              "tps": 844.569596,
+              "latency_ms": 9.468,
+              "stddev_ms": 1.892,
+              "catchup_s": 0.554,
+              "transactions": 25339
+            },
+            {
+              "mode": "plain",
+              "run": 6,
+              "tps": 853.081637,
+              "latency_ms": 9.373,
+              "stddev_ms": 1.943,
+              "catchup_s": 0.543,
+              "transactions": 25594
+            }
+          ],
+          "summary": {
+            "none": {
+              "tps": 1260.625864,
+              "latency_ms": 6.343,
+              "catchup_s": null,
+              "min_tps": 1081.060362,
+              "max_tps": 1288.389642,
+              "all_transactions": 214796
+            },
+            "pgduet": {
+              "tps": 1079.686388,
+              "latency_ms": 7.406,
+              "catchup_s": 0.689,
+              "min_tps": 964.169457,
+              "max_tps": 1289.001615,
+              "all_transactions": 198234
+            },
+            "plain": {
+              "tps": 913.556218,
+              "latency_ms": 8.753,
+              "catchup_s": 0.554,
+              "min_tps": 844.569596,
+              "max_tps": 1277.745377,
+              "all_transactions": 188227
+            }
+          },
+          "tps_change_from_plain_pct": 18.18,
+          "final_pgduet_verify": {
+            "accounts": {
+              "rows": 1000000,
+              "hash": "576682716791215075028270"
+            },
+            "branches": {
+              "rows": 10,
+              "hash": "6825234436831945710"
+            },
+            "history": {
+              "rows": 198234,
+              "hash": "114125992609063497239972"
+            },
+            "tellers": {
+              "rows": 100,
+              "hash": "59938502470291666052"
+            }
+          }
+        },
+        {
+          "order": [
+            "pgduet",
+            "none",
+            "plain"
+          ],
+          "tsv_sha256": "4cc0f419b28ce38cbe9632345d08aef5054cc7dad7ead28189d5bea382bf4349",
+          "samples": [
+            {
+              "mode": "pgduet",
+              "run": 1,
+              "tps": 1263.31303,
+              "latency_ms": 6.331,
+              "stddev_ms": 1.517,
+              "catchup_s": 0.591,
+              "transactions": 37898
+            },
+            {
+              "mode": "pgduet",
+              "run": 2,
+              "tps": 1150.931328,
+              "latency_ms": 6.948,
+              "stddev_ms": 2.063,
+              "catchup_s": 0.695,
+              "transactions": 34530
+            },
+            {
+              "mode": "pgduet",
+              "run": 3,
+              "tps": 925.177903,
+              "latency_ms": 8.643,
+              "stddev_ms": 1.679,
+              "catchup_s": 0.692,
+              "transactions": 27760
+            },
+            {
+              "mode": "pgduet",
+              "run": 4,
+              "tps": 1093.839227,
+              "latency_ms": 7.309,
+              "stddev_ms": 1.846,
+              "catchup_s": 0.549,
+              "transactions": 32818
+            },
+            {
+              "mode": "pgduet",
+              "run": 5,
+              "tps": 1305.891536,
+              "latency_ms": 6.122,
+              "stddev_ms": 1.217,
+              "catchup_s": 0.549,
+              "transactions": 39183
+            },
+            {
+              "mode": "pgduet",
+              "run": 6,
+              "tps": 1181.057116,
+              "latency_ms": 6.77,
+              "stddev_ms": 1.737,
+              "catchup_s": 0.694,
+              "transactions": 35434
+            },
+            {
+              "mode": "none",
+              "run": 1,
+              "tps": 1237.41205,
+              "latency_ms": 6.462,
+              "stddev_ms": 1.647,
+              "catchup_s": null,
+              "transactions": 37123
+            },
+            {
+              "mode": "none",
+              "run": 2,
+              "tps": 1275.638422,
+              "latency_ms": 6.269,
+              "stddev_ms": 1.28,
+              "catchup_s": null,
+              "transactions": 38273
+            },
+            {
+              "mode": "none",
+              "run": 3,
+              "tps": 1351.708354,
+              "latency_ms": 5.916,
+              "stddev_ms": 0.816,
+              "catchup_s": null,
+              "transactions": 40554
+            },
+            {
+              "mode": "none",
+              "run": 4,
+              "tps": 1351.817393,
+              "latency_ms": 5.916,
+              "stddev_ms": 0.794,
+              "catchup_s": null,
+              "transactions": 40554
+            },
+            {
+              "mode": "none",
+              "run": 5,
+              "tps": 1380.408447,
+              "latency_ms": 5.793,
+              "stddev_ms": 0.731,
+              "catchup_s": null,
+              "transactions": 41411
+            },
+            {
+              "mode": "none",
+              "run": 6,
+              "tps": 1364.857343,
+              "latency_ms": 5.858,
+              "stddev_ms": 0.699,
+              "catchup_s": null,
+              "transactions": 40952
+            },
+            {
+              "mode": "plain",
+              "run": 1,
+              "tps": 1332.432068,
+              "latency_ms": 6.002,
+              "stddev_ms": 0.951,
+              "catchup_s": 0.691,
+              "transactions": 39976
+            },
+            {
+              "mode": "plain",
+              "run": 2,
+              "tps": 1341.405451,
+              "latency_ms": 5.961,
+              "stddev_ms": 0.949,
+              "catchup_s": 0.691,
+              "transactions": 40248
+            },
+            {
+              "mode": "plain",
+              "run": 3,
+              "tps": 1350.652128,
+              "latency_ms": 5.92,
+              "stddev_ms": 0.961,
+              "catchup_s": 0.693,
+              "transactions": 40528
+            },
+            {
+              "mode": "plain",
+              "run": 4,
+              "tps": 1343.151026,
+              "latency_ms": 5.953,
+              "stddev_ms": 1.002,
+              "catchup_s": 0.691,
+              "transactions": 40304
+            },
+            {
+              "mode": "plain",
+              "run": 5,
+              "tps": 1344.898214,
+              "latency_ms": 5.946,
+              "stddev_ms": 0.843,
+              "catchup_s": 0.546,
+              "transactions": 40360
+            },
+            {
+              "mode": "plain",
+              "run": 6,
+              "tps": 1332.574053,
+              "latency_ms": 6.0,
+              "stddev_ms": 0.957,
+              "catchup_s": 0.696,
+              "transactions": 39980
+            }
+          ],
+          "summary": {
+            "pgduet": {
+              "tps": 1150.931328,
+              "latency_ms": 6.948,
+              "catchup_s": 0.692,
+              "min_tps": 925.177903,
+              "max_tps": 1305.891536,
+              "all_transactions": 207623
+            },
+            "none": {
+              "tps": 1351.817393,
+              "latency_ms": 5.916,
+              "catchup_s": null,
+              "min_tps": 1275.638422,
+              "max_tps": 1380.408447,
+              "all_transactions": 238867
+            },
+            "plain": {
+              "tps": 1343.151026,
+              "latency_ms": 5.953,
+              "catchup_s": 0.691,
+              "min_tps": 1332.574053,
+              "max_tps": 1350.652128,
+              "all_transactions": 241396
+            }
+          },
+          "tps_change_from_plain_pct": -14.31,
+          "final_pgduet_verify": {
+            "accounts": {
+              "rows": 1000000,
+              "hash": "576796557140729535017647"
+            },
+            "branches": {
+              "rows": 10,
+              "hash": "6825234436831945710"
+            },
+            "history": {
+              "rows": 207623,
+              "hash": "119736595201897823699015"
+            },
+            "tellers": {
+              "rows": 100,
+              "hash": "59938502470291666052"
+            }
+          }
+        },
+        {
+          "order": [
+            "plain",
+            "none",
+            "pgduet"
+          ],
+          "tsv_sha256": "b31604fd6dedbf6f957b7e4c89ced39a9560ca54d945a8c2eeb417aaf4ee91b7",
+          "samples": [
+            {
+              "mode": "plain",
+              "run": 1,
+              "tps": 1324.946406,
+              "latency_ms": 6.034,
+              "stddev_ms": 1.512,
+              "catchup_s": 0.379,
+              "transactions": 39752
+            },
+            {
+              "mode": "plain",
+              "run": 2,
+              "tps": 1328.007216,
+              "latency_ms": 6.021,
+              "stddev_ms": 0.981,
+              "catchup_s": 0.379,
+              "transactions": 39841
+            },
+            {
+              "mode": "plain",
+              "run": 3,
+              "tps": 1343.190082,
+              "latency_ms": 5.953,
+              "stddev_ms": 0.76,
+              "catchup_s": 0.543,
+              "transactions": 40299
+            },
+            {
+              "mode": "plain",
+              "run": 4,
+              "tps": 1355.206224,
+              "latency_ms": 5.901,
+              "stddev_ms": 1.019,
+              "catchup_s": 0.541,
+              "transactions": 40658
+            },
+            {
+              "mode": "plain",
+              "run": 5,
+              "tps": 1330.492922,
+              "latency_ms": 6.01,
+              "stddev_ms": 1.621,
+              "catchup_s": 0.554,
+              "transactions": 39924
+            },
+            {
+              "mode": "plain",
+              "run": 6,
+              "tps": 1302.216358,
+              "latency_ms": 6.14,
+              "stddev_ms": 1.481,
+              "catchup_s": 0.548,
+              "transactions": 39068
+            },
+            {
+              "mode": "none",
+              "run": 1,
+              "tps": 1358.865304,
+              "latency_ms": 5.884,
+              "stddev_ms": 0.878,
+              "catchup_s": null,
+              "transactions": 40767
+            },
+            {
+              "mode": "none",
+              "run": 2,
+              "tps": 1351.030896,
+              "latency_ms": 5.918,
+              "stddev_ms": 0.708,
+              "catchup_s": null,
+              "transactions": 40536
+            },
+            {
+              "mode": "none",
+              "run": 3,
+              "tps": 1349.688189,
+              "latency_ms": 5.925,
+              "stddev_ms": 0.819,
+              "catchup_s": null,
+              "transactions": 40497
+            },
+            {
+              "mode": "none",
+              "run": 4,
+              "tps": 1376.728243,
+              "latency_ms": 5.808,
+              "stddev_ms": 0.762,
+              "catchup_s": null,
+              "transactions": 41305
+            },
+            {
+              "mode": "none",
+              "run": 5,
+              "tps": 1371.944884,
+              "latency_ms": 5.829,
+              "stddev_ms": 0.838,
+              "catchup_s": null,
+              "transactions": 41162
+            },
+            {
+              "mode": "none",
+              "run": 6,
+              "tps": 1366.539558,
+              "latency_ms": 5.852,
+              "stddev_ms": 0.484,
+              "catchup_s": null,
+              "transactions": 41002
+            },
+            {
+              "mode": "pgduet",
+              "run": 1,
+              "tps": 1323.091145,
+              "latency_ms": 6.043,
+              "stddev_ms": 0.915,
+              "catchup_s": 0.698,
+              "transactions": 39697
+            },
+            {
+              "mode": "pgduet",
+              "run": 2,
+              "tps": 1298.249902,
+              "latency_ms": 6.159,
+              "stddev_ms": 1.165,
+              "catchup_s": 0.703,
+              "transactions": 38954
+            },
+            {
+              "mode": "pgduet",
+              "run": 3,
+              "tps": 1329.690394,
+              "latency_ms": 6.014,
+              "stddev_ms": 0.895,
+              "catchup_s": 0.672,
+              "transactions": 39896
+            },
+            {
+              "mode": "pgduet",
+              "run": 4,
+              "tps": 1332.962509,
+              "latency_ms": 5.999,
+              "stddev_ms": 0.882,
+              "catchup_s": 0.542,
+              "transactions": 39991
+            },
+            {
+              "mode": "pgduet",
+              "run": 5,
+              "tps": 1323.747138,
+              "latency_ms": 6.041,
+              "stddev_ms": 1.029,
+              "catchup_s": 0.559,
+              "transactions": 39714
+            },
+            {
+              "mode": "pgduet",
+              "run": 6,
+              "tps": 1315.926038,
+              "latency_ms": 6.076,
+              "stddev_ms": 1.146,
+              "catchup_s": 0.692,
+              "transactions": 39482
+            }
+          ],
+          "summary": {
+            "plain": {
+              "tps": 1330.492922,
+              "latency_ms": 6.01,
+              "catchup_s": 0.543,
+              "min_tps": 1302.216358,
+              "max_tps": 1355.206224,
+              "all_transactions": 239542
+            },
+            "none": {
+              "tps": 1366.539558,
+              "latency_ms": 5.852,
+              "catchup_s": null,
+              "min_tps": 1349.688189,
+              "max_tps": 1376.728243,
+              "all_transactions": 245269
+            },
+            "pgduet": {
+              "tps": 1323.747138,
+              "latency_ms": 6.041,
+              "catchup_s": 0.672,
+              "min_tps": 1298.249902,
+              "max_tps": 1332.962509,
+              "all_transactions": 237734
+            }
+          },
+          "tps_change_from_plain_pct": -0.51,
+          "final_pgduet_verify": {
+            "accounts": {
+              "rows": 1000000,
+              "hash": "576851151947769039139661"
+            },
+            "branches": {
+              "rows": 10,
+              "hash": "6825234436831945710"
+            },
+            "history": {
+              "rows": 237734,
+              "hash": "137274033512193794190668"
+            },
+            "tellers": {
+              "rows": 100,
+              "hash": "59938502470291666052"
+            }
+          }
+        }
+      ],
+      "summary": {
+        "median_tps": {
+          "none": 1276.022152,
+          "plain": 1323.2885864999998,
+          "pgduet": 1271.148993
+        },
+        "median_change_pct": -0.57,
+        "min_change_pct": -14.31,
+        "max_change_pct": 18.18,
+        "transactions_with_pgduet": 1330936,
+        "faster_count": 2
+      }
+    },
+    {
+      "label": "Rocky Linux",
+      "os": "Rocky Linux 9.8",
+      "runtime": "rootless Podman 5.8.2",
+      "architecture": "amd64",
+      "hosts": 2,
+      "link": "WireGuard",
+      "image_id": "sha256:a026aff735540e5492c2ac4a782edd7dffa9b3b816dbda710d63b7a84f2c9b82",
+      "server_version": "16.16 (Debian 16.16-1.pgdg13+1)",
+      "blocks": [
+        {
+          "order": [
+            "none",
+            "plain",
+            "pgduet"
+          ],
+          "tsv_sha256": "a586c8d6afa8b285f1287de2c28d1bda22fa97818cb87e2eb50e3598719857b7",
+          "samples": [
+            {
+              "mode": "none",
+              "run": 1,
+              "tps": 1300.977751,
+              "latency_ms": 6.117,
+              "stddev_ms": 1.48,
+              "catchup_s": null,
+              "transactions": 39033
+            },
+            {
+              "mode": "none",
+              "run": 2,
+              "tps": 1293.847374,
+              "latency_ms": 6.148,
+              "stddev_ms": 1.356,
+              "catchup_s": null,
+              "transactions": 38819
+            },
+            {
+              "mode": "none",
+              "run": 3,
+              "tps": 1282.304169,
+              "latency_ms": 6.213,
+              "stddev_ms": 1.402,
+              "catchup_s": null,
+              "transactions": 38472
+            },
+            {
+              "mode": "none",
+              "run": 4,
+              "tps": 1206.740911,
+              "latency_ms": 6.602,
+              "stddev_ms": 4.096,
+              "catchup_s": null,
+              "transactions": 36207
+            },
+            {
+              "mode": "none",
+              "run": 5,
+              "tps": 1283.423679,
+              "latency_ms": 6.203,
+              "stddev_ms": 1.468,
+              "catchup_s": null,
+              "transactions": 38511
+            },
+            {
+              "mode": "none",
+              "run": 6,
+              "tps": 1280.176134,
+              "latency_ms": 6.219,
+              "stddev_ms": 1.387,
+              "catchup_s": null,
+              "transactions": 38411
+            },
+            {
+              "mode": "plain",
+              "run": 1,
+              "tps": 1321.417909,
+              "latency_ms": 6.036,
+              "stddev_ms": 1.273,
+              "catchup_s": 0.636,
+              "transactions": 39648
+            },
+            {
+              "mode": "plain",
+              "run": 2,
+              "tps": 1331.568664,
+              "latency_ms": 5.989,
+              "stddev_ms": 1.395,
+              "catchup_s": 0.635,
+              "transactions": 39948
+            },
+            {
+              "mode": "plain",
+              "run": 3,
+              "tps": 1319.815944,
+              "latency_ms": 6.037,
+              "stddev_ms": 1.27,
+              "catchup_s": 0.633,
+              "transactions": 39599
+            },
+            {
+              "mode": "plain",
+              "run": 4,
+              "tps": 1321.217507,
+              "latency_ms": 6.036,
+              "stddev_ms": 1.225,
+              "catchup_s": 0.636,
+              "transactions": 39640
+            },
+            {
+              "mode": "plain",
+              "run": 5,
+              "tps": 1326.531153,
+              "latency_ms": 6.006,
+              "stddev_ms": 1.306,
+              "catchup_s": 0.637,
+              "transactions": 39798
+            },
+            {
+              "mode": "plain",
+              "run": 6,
+              "tps": 1338.983085,
+              "latency_ms": 5.951,
+              "stddev_ms": 1.145,
+              "catchup_s": 0.626,
+              "transactions": 40176
+            },
+            {
+              "mode": "pgduet",
+              "run": 1,
+              "tps": 1383.763469,
+              "latency_ms": 5.764,
+              "stddev_ms": 0.821,
+              "catchup_s": 0.64,
+              "transactions": 41517
+            },
+            {
+              "mode": "pgduet",
+              "run": 2,
+              "tps": 1381.729968,
+              "latency_ms": 5.773,
+              "stddev_ms": 0.791,
+              "catchup_s": 0.627,
+              "transactions": 41456
+            },
+            {
+              "mode": "pgduet",
+              "run": 3,
+              "tps": 1352.908665,
+              "latency_ms": 5.891,
+              "stddev_ms": 0.84,
+              "catchup_s": 0.634,
+              "transactions": 40588
+            },
+            {
+              "mode": "pgduet",
+              "run": 4,
+              "tps": 1358.615856,
+              "latency_ms": 5.878,
+              "stddev_ms": 0.773,
+              "catchup_s": 0.638,
+              "transactions": 40761
+            },
+            {
+              "mode": "pgduet",
+              "run": 5,
+              "tps": 1385.706372,
+              "latency_ms": 5.757,
+              "stddev_ms": 0.671,
+              "catchup_s": 0.63,
+              "transactions": 41574
+            },
+            {
+              "mode": "pgduet",
+              "run": 6,
+              "tps": 1373.273324,
+              "latency_ms": 5.806,
+              "stddev_ms": 0.706,
+              "catchup_s": 0.631,
+              "transactions": 41211
+            }
+          ],
+          "summary": {
+            "none": {
+              "tps": 1282.304169,
+              "latency_ms": 6.213,
+              "catchup_s": null,
+              "min_tps": 1206.740911,
+              "max_tps": 1293.847374,
+              "all_transactions": 229453
+            },
+            "plain": {
+              "tps": 1326.531153,
+              "latency_ms": 6.006,
+              "catchup_s": 0.635,
+              "min_tps": 1319.815944,
+              "max_tps": 1338.983085,
+              "all_transactions": 238809
+            },
+            "pgduet": {
+              "tps": 1373.273324,
+              "latency_ms": 5.806,
+              "catchup_s": 0.631,
+              "min_tps": 1352.908665,
+              "max_tps": 1385.706372,
+              "all_transactions": 247107
+            }
+          },
+          "tps_change_from_plain_pct": 3.52,
+          "final_pgduet_verify": {
+            "accounts": {
+              "rows": 1000000,
+              "hash": "576815870603411171309721"
+            },
+            "branches": {
+              "rows": 10,
+              "hash": "6825234436831945710"
+            },
+            "history": {
+              "rows": 247107,
+              "hash": "142473340452614893842432"
+            },
+            "tellers": {
+              "rows": 100,
+              "hash": "59938502470291666052"
+            }
+          },
+          "selinux": "enforcing",
+          "started": "2026-12-15T04:02:26+00:00",
+          "ended": "2026-12-15T04:12:24+00:00"
+        },
+        {
+          "order": [
+            "pgduet",
+            "plain",
+            "none"
+          ],
+          "tsv_sha256": "556b0218bc5c53a9fabfafaf38530911aa48e3379743f4f65ef66d9b31a08199",
+          "samples": [
+            {
+              "mode": "pgduet",
+              "run": 1,
+              "tps": 1328.066839,
+              "latency_ms": 6.006,
+              "stddev_ms": 1.326,
+              "catchup_s": 0.638,
+              "transactions": 39846
+            },
+            {
+              "mode": "pgduet",
+              "run": 2,
+              "tps": 1363.485315,
+              "latency_ms": 5.846,
+              "stddev_ms": 1.014,
+              "catchup_s": 0.636,
+              "transactions": 40912
+            },
+            {
+              "mode": "pgduet",
+              "run": 3,
+              "tps": 1338.568675,
+              "latency_ms": 5.963,
+              "stddev_ms": 0.912,
+              "catchup_s": 0.384,
+              "transactions": 40157
+            },
+            {
+              "mode": "pgduet",
+              "run": 4,
+              "tps": 1354.046133,
+              "latency_ms": 5.887,
+              "stddev_ms": 0.946,
+              "catchup_s": 0.63,
+              "transactions": 40624
+            },
+            {
+              "mode": "pgduet",
+              "run": 5,
+              "tps": 1346.347526,
+              "latency_ms": 5.922,
+              "stddev_ms": 1.028,
+              "catchup_s": 0.642,
+              "transactions": 40397
+            },
+            {
+              "mode": "pgduet",
+              "run": 6,
+              "tps": 1263.816335,
+              "latency_ms": 6.316,
+              "stddev_ms": 1.664,
+              "catchup_s": 0.646,
+              "transactions": 37917
+            },
+            {
+              "mode": "plain",
+              "run": 1,
+              "tps": 1299.399347,
+              "latency_ms": 6.14,
+              "stddev_ms": 1.29,
+              "catchup_s": 0.632,
+              "transactions": 38987
+            },
+            {
+              "mode": "plain",
+              "run": 2,
+              "tps": 1292.298288,
+              "latency_ms": 6.162,
+              "stddev_ms": 1.448,
+              "catchup_s": 0.624,
+              "transactions": 38773
+            },
+            {
+              "mode": "plain",
+              "run": 3,
+              "tps": 1266.525196,
+              "latency_ms": 6.284,
+              "stddev_ms": 1.414,
+              "catchup_s": 0.65,
+              "transactions": 38000
+            },
+            {
+              "mode": "plain",
+              "run": 4,
+              "tps": 1209.00464,
+              "latency_ms": 6.586,
+              "stddev_ms": 1.973,
+              "catchup_s": 0.638,
+              "transactions": 36271
+            },
+            {
+              "mode": "plain",
+              "run": 5,
+              "tps": 1266.458073,
+              "latency_ms": 6.285,
+              "stddev_ms": 1.559,
+              "catchup_s": 0.626,
+              "transactions": 38003
+            },
+            {
+              "mode": "plain",
+              "run": 6,
+              "tps": 1234.090901,
+              "latency_ms": 6.457,
+              "stddev_ms": 1.682,
+              "catchup_s": 0.648,
+              "transactions": 37032
+            },
+            {
+              "mode": "none",
+              "run": 1,
+              "tps": 1127.547631,
+              "latency_ms": 7.063,
+              "stddev_ms": 1.8,
+              "catchup_s": null,
+              "transactions": 33831
+            },
+            {
+              "mode": "none",
+              "run": 2,
+              "tps": 1062.262197,
+              "latency_ms": 7.51,
+              "stddev_ms": 1.667,
+              "catchup_s": null,
+              "transactions": 31870
+            },
+            {
+              "mode": "none",
+              "run": 3,
+              "tps": 1332.712416,
+              "latency_ms": 5.988,
+              "stddev_ms": 0.961,
+              "catchup_s": null,
+              "transactions": 39991
+            },
+            {
+              "mode": "none",
+              "run": 4,
+              "tps": 1230.315666,
+              "latency_ms": 6.474,
+              "stddev_ms": 1.661,
+              "catchup_s": null,
+              "transactions": 36914
+            },
+            {
+              "mode": "none",
+              "run": 5,
+              "tps": 1213.826591,
+              "latency_ms": 6.569,
+              "stddev_ms": 1.77,
+              "catchup_s": null,
+              "transactions": 36419
+            },
+            {
+              "mode": "none",
+              "run": 6,
+              "tps": 1237.024418,
+              "latency_ms": 6.44,
+              "stddev_ms": 1.709,
+              "catchup_s": null,
+              "transactions": 37113
+            }
+          ],
+          "summary": {
+            "pgduet": {
+              "tps": 1346.347526,
+              "latency_ms": 5.922,
+              "catchup_s": 0.636,
+              "min_tps": 1263.816335,
+              "max_tps": 1363.485315,
+              "all_transactions": 239853
+            },
+            "plain": {
+              "tps": 1266.458073,
+              "latency_ms": 6.285,
+              "catchup_s": 0.638,
+              "min_tps": 1209.00464,
+              "max_tps": 1292.298288,
+              "all_transactions": 227066
+            },
+            "none": {
+              "tps": 1230.315666,
+              "latency_ms": 6.474,
+              "catchup_s": null,
+              "min_tps": 1062.262197,
+              "max_tps": 1332.712416,
+              "all_transactions": 216138
+            }
+          },
+          "tps_change_from_plain_pct": 6.31,
+          "final_pgduet_verify": {
+            "accounts": {
+              "rows": 1000000,
+              "hash": "576532310047309617931205"
+            },
+            "branches": {
+              "rows": 10,
+              "hash": "6825234436831945710"
+            },
+            "history": {
+              "rows": 239853,
+              "hash": "138512025921433526610895"
+            },
+            "tellers": {
+              "rows": 100,
+              "hash": "59938502470291666052"
+            }
+          },
+          "selinux": "enforcing",
+          "started": "2026-12-15T04:12:26+00:00",
+          "ended": "2026-12-15T04:22:24+00:00"
+        },
+        {
+          "order": [
+            "plain",
+            "pgduet",
+            "none"
+          ],
+          "tsv_sha256": "c49c2b835c62d486134035b4f551fefc7e269af48cd37b7483c2adab3b649d08",
+          "samples": [
+            {
+              "mode": "plain",
+              "run": 1,
+              "tps": 1273.237289,
+              "latency_ms": 6.257,
+              "stddev_ms": 1.426,
+              "catchup_s": 0.648,
+              "transactions": 38200
+            },
+            {
+              "mode": "plain",
+              "run": 2,
+              "tps": 1178.907445,
+              "latency_ms": 6.756,
+              "stddev_ms": 1.707,
+              "catchup_s": 0.638,
+              "transactions": 35373
+            },
+            {
+              "mode": "plain",
+              "run": 3,
+              "tps": 1271.84421,
+              "latency_ms": 6.26,
+              "stddev_ms": 1.533,
+              "catchup_s": 0.63,
+              "transactions": 38161
+            },
+            {
+              "mode": "plain",
+              "run": 4,
+              "tps": 1319.236282,
+              "latency_ms": 6.039,
+              "stddev_ms": 1.474,
+              "catchup_s": 0.397,
+              "transactions": 39580
+            },
+            {
+              "mode": "plain",
+              "run": 5,
+              "tps": 1276.376549,
+              "latency_ms": 6.235,
+              "stddev_ms": 1.649,
+              "catchup_s": 0.641,
+              "transactions": 38298
+            },
+            {
+              "mode": "plain",
+              "run": 6,
+              "tps": 1178.474815,
+              "latency_ms": 6.76,
+              "stddev_ms": 1.963,
+              "catchup_s": 0.639,
+              "transactions": 35362
+            },
+            {
+              "mode": "pgduet",
+              "run": 1,
+              "tps": 818.801506,
+              "latency_ms": 9.746,
+              "stddev_ms": 2.261,
+              "catchup_s": 0.632,
+              "transactions": 24568
+            },
+            {
+              "mode": "pgduet",
+              "run": 2,
+              "tps": 974.00483,
+              "latency_ms": 8.193,
+              "stddev_ms": 2.631,
+              "catchup_s": 0.639,
+              "transactions": 29224
+            },
+            {
+              "mode": "pgduet",
+              "run": 3,
+              "tps": 1173.40893,
+              "latency_ms": 6.796,
+              "stddev_ms": 1.854,
+              "catchup_s": 0.635,
+              "transactions": 35208
+            },
+            {
+              "mode": "pgduet",
+              "run": 4,
+              "tps": 1178.365284,
+              "latency_ms": 6.775,
+              "stddev_ms": 1.788,
+              "catchup_s": 0.506,
+              "transactions": 35357
+            },
+            {
+              "mode": "pgduet",
+              "run": 5,
+              "tps": 1192.684818,
+              "latency_ms": 6.683,
+              "stddev_ms": 1.769,
+              "catchup_s": 0.631,
+              "transactions": 35788
+            },
+            {
+              "mode": "pgduet",
+              "run": 6,
+              "tps": 1230.087201,
+              "latency_ms": 6.49,
+              "stddev_ms": 1.778,
+              "catchup_s": 0.644,
+              "transactions": 36906
+            },
+            {
+              "mode": "none",
+              "run": 1,
+              "tps": 1275.900937,
+              "latency_ms": 6.247,
+              "stddev_ms": 1.412,
+              "catchup_s": null,
+              "transactions": 38281
+            },
+            {
+              "mode": "none",
+              "run": 2,
+              "tps": 1295.787753,
+              "latency_ms": 6.155,
+              "stddev_ms": 1.337,
+              "catchup_s": null,
+              "transactions": 38876
+            },
+            {
+              "mode": "none",
+              "run": 3,
+              "tps": 1269.932228,
+              "latency_ms": 6.274,
+              "stddev_ms": 1.474,
+              "catchup_s": null,
+              "transactions": 38109
+            },
+            {
+              "mode": "none",
+              "run": 4,
+              "tps": 1317.46847,
+              "latency_ms": 6.048,
+              "stddev_ms": 1.258,
+              "catchup_s": null,
+              "transactions": 39526
+            },
+            {
+              "mode": "none",
+              "run": 5,
+              "tps": 1265.738787,
+              "latency_ms": 6.3,
+              "stddev_ms": 1.533,
+              "catchup_s": null,
+              "transactions": 37977
+            },
+            {
+              "mode": "none",
+              "run": 6,
+              "tps": 1315.731447,
+              "latency_ms": 6.06,
+              "stddev_ms": 1.174,
+              "catchup_s": null,
+              "transactions": 39472
+            }
+          ],
+          "summary": {
+            "plain": {
+              "tps": 1271.84421,
+              "latency_ms": 6.26,
+              "catchup_s": 0.638,
+              "min_tps": 1178.474815,
+              "max_tps": 1319.236282,
+              "all_transactions": 224974
+            },
+            "pgduet": {
+              "tps": 1178.365284,
+              "latency_ms": 6.775,
+              "catchup_s": 0.635,
+              "min_tps": 974.00483,
+              "max_tps": 1230.087201,
+              "all_transactions": 197051
+            },
+            "none": {
+              "tps": 1295.787753,
+              "latency_ms": 6.155,
+              "catchup_s": null,
+              "min_tps": 1265.738787,
+              "max_tps": 1317.46847,
+              "all_transactions": 232241
+            }
+          },
+          "tps_change_from_plain_pct": -7.35,
+          "final_pgduet_verify": {
+            "accounts": {
+              "rows": 1000000,
+              "hash": "576422090584498782057023"
+            },
+            "branches": {
+              "rows": 10,
+              "hash": "6825234436831945710"
+            },
+            "history": {
+              "rows": 197051,
+              "hash": "113463843457835911752488"
+            },
+            "tellers": {
+              "rows": 100,
+              "hash": "59938502470291666052"
+            }
+          },
+          "selinux": "enforcing",
+          "started": "2026-12-15T04:22:27+00:00",
+          "ended": "2026-12-15T04:32:23+00:00"
+        },
+        {
+          "order": [
+            "none",
+            "pgduet",
+            "plain"
+          ],
+          "tsv_sha256": "c55b2d07270a7857b03b289a88fd865c072ed0c179fa13d1252440f51825cec3",
+          "samples": [
+            {
+              "mode": "none",
+              "run": 1,
+              "tps": 1313.325353,
+              "latency_ms": 6.063,
+              "stddev_ms": 1.464,
+              "catchup_s": null,
+              "transactions": 39404
+            },
+            {
+              "mode": "none",
+              "run": 2,
+              "tps": 1321.471033,
+              "latency_ms": 6.026,
+              "stddev_ms": 1.233,
+              "catchup_s": null,
+              "transactions": 39651
+            },
+            {
+              "mode": "none",
+              "run": 3,
+              "tps": 1365.8886,
+              "latency_ms": 5.835,
+              "stddev_ms": 0.924,
+              "catchup_s": null,
+              "transactions": 40982
+            },
+            {
+              "mode": "none",
+              "run": 4,
+              "tps": 1365.754966,
+              "latency_ms": 5.846,
+              "stddev_ms": 0.81,
+              "catchup_s": null,
+              "transactions": 40978
+            },
+            {
+              "mode": "none",
+              "run": 5,
+              "tps": 1380.945249,
+              "latency_ms": 5.766,
+              "stddev_ms": 0.758,
+              "catchup_s": null,
+              "transactions": 41434
+            },
+            {
+              "mode": "none",
+              "run": 6,
+              "tps": 1391.969646,
+              "latency_ms": 5.724,
+              "stddev_ms": 0.746,
+              "catchup_s": null,
+              "transactions": 41762
+            },
+            {
+              "mode": "pgduet",
+              "run": 1,
+              "tps": 1329.16621,
+              "latency_ms": 5.999,
+              "stddev_ms": 1.283,
+              "catchup_s": 0.634,
+              "transactions": 39877
+            },
+            {
+              "mode": "pgduet",
+              "run": 2,
+              "tps": 1294.778866,
+              "latency_ms": 6.158,
+              "stddev_ms": 1.321,
+              "catchup_s": 0.644,
+              "transactions": 38848
+            },
+            {
+              "mode": "pgduet",
+              "run": 3,
+              "tps": 1388.961335,
+              "latency_ms": 5.738,
+              "stddev_ms": 0.797,
+              "catchup_s": 0.636,
+              "transactions": 41673
+            },
+            {
+              "mode": "pgduet",
+              "run": 4,
+              "tps": 1337.757975,
+              "latency_ms": 5.965,
+              "stddev_ms": 0.959,
+              "catchup_s": 0.543,
+              "transactions": 40137
+            },
+            {
+              "mode": "pgduet",
+              "run": 5,
+              "tps": 1361.069817,
+              "latency_ms": 5.862,
+              "stddev_ms": 1.062,
+              "catchup_s": 0.624,
+              "transactions": 40834
+            },
+            {
+              "mode": "pgduet",
+              "run": 6,
+              "tps": 1391.474505,
+              "latency_ms": 5.733,
+              "stddev_ms": 0.507,
+              "catchup_s": 0.635,
+              "transactions": 41747
+            },
+            {
+              "mode": "plain",
+              "run": 1,
+              "tps": 1235.75176,
+              "latency_ms": 6.445,
+              "stddev_ms": 1.809,
+              "catchup_s": 0.636,
+              "transactions": 37069
+            },
+            {
+              "mode": "plain",
+              "run": 2,
+              "tps": 1343.231851,
+              "latency_ms": 5.927,
+              "stddev_ms": 1.27,
+              "catchup_s": 0.648,
+              "transactions": 40301
+            },
+            {
+              "mode": "plain",
+              "run": 3,
+              "tps": 1340.876103,
+              "latency_ms": 5.937,
+              "stddev_ms": 1.26,
+              "catchup_s": 0.638,
+              "transactions": 40230
+            },
+            {
+              "mode": "plain",
+              "run": 4,
+              "tps": 1234.796917,
+              "latency_ms": 6.449,
+              "stddev_ms": 1.672,
+              "catchup_s": 0.647,
+              "transactions": 37050
+            },
+            {
+              "mode": "plain",
+              "run": 5,
+              "tps": 1373.490356,
+              "latency_ms": 5.8,
+              "stddev_ms": 0.848,
+              "catchup_s": 0.633,
+              "transactions": 41210
+            },
+            {
+              "mode": "plain",
+              "run": 6,
+              "tps": 1293.722032,
+              "latency_ms": 6.157,
+              "stddev_ms": 1.391,
+              "catchup_s": 0.628,
+              "transactions": 38814
+            }
+          ],
+          "summary": {
+            "none": {
+              "tps": 1365.8886,
+              "latency_ms": 5.835,
+              "catchup_s": null,
+              "min_tps": 1321.471033,
+              "max_tps": 1391.969646,
+              "all_transactions": 244211
+            },
+            "pgduet": {
+              "tps": 1361.069817,
+              "latency_ms": 5.862,
+              "catchup_s": 0.635,
+              "min_tps": 1294.778866,
+              "max_tps": 1391.474505,
+              "all_transactions": 243116
+            },
+            "plain": {
+              "tps": 1340.876103,
+              "latency_ms": 5.937,
+              "catchup_s": 0.638,
+              "min_tps": 1234.796917,
+              "max_tps": 1373.490356,
+              "all_transactions": 234674
+            }
+          },
+          "tps_change_from_plain_pct": 1.51,
+          "final_pgduet_verify": {
+            "accounts": {
+              "rows": 1000000,
+              "hash": "576536634982620682693763"
+            },
+            "branches": {
+              "rows": 10,
+              "hash": "6825234436831945710"
+            },
+            "history": {
+              "rows": 243116,
+              "hash": "140127189525239109039166"
+            },
+            "tellers": {
+              "rows": 100,
+              "hash": "59938502470291666052"
+            }
+          },
+          "selinux": "enforcing",
+          "started": "2026-12-15T04:32:25+00:00",
+          "ended": "2026-12-15T04:42:24+00:00"
+        },
+        {
+          "order": [
+            "pgduet",
+            "none",
+            "plain"
+          ],
+          "tsv_sha256": "961543375a5764e27b761541e9aafccc559135afa8221c067eb82f53f23e1e13",
+          "samples": [
+            {
+              "mode": "pgduet",
+              "run": 1,
+              "tps": 1328.238011,
+              "latency_ms": 6.012,
+              "stddev_ms": 1.533,
+              "catchup_s": 0.399,
+              "transactions": 39858
+            },
+            {
+              "mode": "pgduet",
+              "run": 2,
+              "tps": 1324.891374,
+              "latency_ms": 6.017,
+              "stddev_ms": 1.521,
+              "catchup_s": 0.638,
+              "transactions": 39753
+            },
+            {
+              "mode": "pgduet",
+              "run": 3,
+              "tps": 1322.060672,
+              "latency_ms": 6.036,
+              "stddev_ms": 1.349,
+              "catchup_s": 0.62,
+              "transactions": 39667
+            },
+            {
+              "mode": "pgduet",
+              "run": 4,
+              "tps": 1379.413191,
+              "latency_ms": 5.784,
+              "stddev_ms": 0.83,
+              "catchup_s": 0.636,
+              "transactions": 41384
+            },
+            {
+              "mode": "pgduet",
+              "run": 5,
+              "tps": 1350.132284,
+              "latency_ms": 5.9,
+              "stddev_ms": 0.948,
+              "catchup_s": 0.639,
+              "transactions": 40508
+            },
+            {
+              "mode": "pgduet",
+              "run": 6,
+              "tps": 1377.865761,
+              "latency_ms": 5.785,
+              "stddev_ms": 0.834,
+              "catchup_s": 0.643,
+              "transactions": 41339
+            },
+            {
+              "mode": "none",
+              "run": 1,
+              "tps": 1322.697538,
+              "latency_ms": 6.028,
+              "stddev_ms": 1.25,
+              "catchup_s": null,
+              "transactions": 39686
+            },
+            {
+              "mode": "none",
+              "run": 2,
+              "tps": 1355.515502,
+              "latency_ms": 5.877,
+              "stddev_ms": 1.155,
+              "catchup_s": null,
+              "transactions": 40672
+            },
+            {
+              "mode": "none",
+              "run": 3,
+              "tps": 1376.466276,
+              "latency_ms": 5.784,
+              "stddev_ms": 0.78,
+              "catchup_s": null,
+              "transactions": 41299
+            },
+            {
+              "mode": "none",
+              "run": 4,
+              "tps": 1354.484423,
+              "latency_ms": 5.877,
+              "stddev_ms": 0.882,
+              "catchup_s": null,
+              "transactions": 40635
+            },
+            {
+              "mode": "none",
+              "run": 5,
+              "tps": 1344.410894,
+              "latency_ms": 5.928,
+              "stddev_ms": 0.972,
+              "catchup_s": null,
+              "transactions": 40337
+            },
+            {
+              "mode": "none",
+              "run": 6,
+              "tps": 1313.232652,
+              "latency_ms": 6.063,
+              "stddev_ms": 1.267,
+              "catchup_s": null,
+              "transactions": 39400
+            },
+            {
+              "mode": "plain",
+              "run": 1,
+              "tps": 1294.533052,
+              "latency_ms": 6.152,
+              "stddev_ms": 1.446,
+              "catchup_s": 0.64,
+              "transactions": 38837
+            },
+            {
+              "mode": "plain",
+              "run": 2,
+              "tps": 1357.903175,
+              "latency_ms": 5.866,
+              "stddev_ms": 1.088,
+              "catchup_s": 0.266,
+              "transactions": 40742
+            },
+            {
+              "mode": "plain",
+              "run": 3,
+              "tps": 1272.354275,
+              "latency_ms": 6.26,
+              "stddev_ms": 1.473,
+              "catchup_s": 0.64,
+              "transactions": 38174
+            },
+            {
+              "mode": "plain",
+              "run": 4,
+              "tps": 1364.10937,
+              "latency_ms": 5.841,
+              "stddev_ms": 0.98,
+              "catchup_s": 0.625,
+              "transactions": 40924
+            },
+            {
+              "mode": "plain",
+              "run": 5,
+              "tps": 1395.494203,
+              "latency_ms": 5.712,
+              "stddev_ms": 0.757,
+              "catchup_s": 0.637,
+              "transactions": 41869
+            },
+            {
+              "mode": "plain",
+              "run": 6,
+              "tps": 1401.834551,
+              "latency_ms": 5.68,
+              "stddev_ms": 0.703,
+              "catchup_s": 0.389,
+              "transactions": 42058
+            }
+          ],
+          "summary": {
+            "pgduet": {
+              "tps": 1350.132284,
+              "latency_ms": 5.9,
+              "catchup_s": 0.638,
+              "min_tps": 1322.060672,
+              "max_tps": 1379.413191,
+              "all_transactions": 242509
+            },
+            "none": {
+              "tps": 1354.484423,
+              "latency_ms": 5.877,
+              "catchup_s": null,
+              "min_tps": 1313.232652,
+              "max_tps": 1376.466276,
+              "all_transactions": 242029
+            },
+            "plain": {
+              "tps": 1364.10937,
+              "latency_ms": 5.841,
+              "catchup_s": 0.625,
+              "min_tps": 1272.354275,
+              "max_tps": 1401.834551,
+              "all_transactions": 242604
+            }
+          },
+          "tps_change_from_plain_pct": -1.02,
+          "final_pgduet_verify": {
+            "accounts": {
+              "rows": 1000000,
+              "hash": "576360972712173575229054"
+            },
+            "branches": {
+              "rows": 10,
+              "hash": "6825234436831945710"
+            },
+            "history": {
+              "rows": 242509,
+              "hash": "139903438378208666190328"
+            },
+            "tellers": {
+              "rows": 100,
+              "hash": "59938502470291666052"
+            }
+          },
+          "selinux": "enforcing",
+          "started": "2026-12-15T04:42:26+00:00",
+          "ended": "2026-12-15T04:52:24+00:00"
+        },
+        {
+          "order": [
+            "plain",
+            "none",
+            "pgduet"
+          ],
+          "tsv_sha256": "a039faa265a00980f55fdcbb25071c452e6ece1b89be33acd6f59199ec59c3ca",
+          "samples": [
+            {
+              "mode": "plain",
+              "run": 1,
+              "tps": 1306.156332,
+              "latency_ms": 6.1,
+              "stddev_ms": 1.526,
+              "catchup_s": 0.264,
+              "transactions": 39191
+            },
+            {
+              "mode": "plain",
+              "run": 2,
+              "tps": 1256.843649,
+              "latency_ms": 6.345,
+              "stddev_ms": 1.545,
+              "catchup_s": 0.632,
+              "transactions": 37710
+            },
+            {
+              "mode": "plain",
+              "run": 3,
+              "tps": 1380.107755,
+              "latency_ms": 5.778,
+              "stddev_ms": 1.153,
+              "catchup_s": 0.634,
+              "transactions": 41404
+            },
+            {
+              "mode": "plain",
+              "run": 4,
+              "tps": 1368.105096,
+              "latency_ms": 5.832,
+              "stddev_ms": 1.068,
+              "catchup_s": 0.391,
+              "transactions": 41047
+            },
+            {
+              "mode": "plain",
+              "run": 5,
+              "tps": 1325.017685,
+              "latency_ms": 6.012,
+              "stddev_ms": 1.449,
+              "catchup_s": 0.627,
+              "transactions": 39752
+            },
+            {
+              "mode": "plain",
+              "run": 6,
+              "tps": 1342.782807,
+              "latency_ms": 5.932,
+              "stddev_ms": 1.199,
+              "catchup_s": 0.64,
+              "transactions": 40288
+            },
+            {
+              "mode": "none",
+              "run": 1,
+              "tps": 1358.275084,
+              "latency_ms": 5.868,
+              "stddev_ms": 1.03,
+              "catchup_s": null,
+              "transactions": 40752
+            },
+            {
+              "mode": "none",
+              "run": 2,
+              "tps": 1379.569821,
+              "latency_ms": 5.779,
+              "stddev_ms": 0.636,
+              "catchup_s": null,
+              "transactions": 41390
+            },
+            {
+              "mode": "none",
+              "run": 3,
+              "tps": 1395.509959,
+              "latency_ms": 5.713,
+              "stddev_ms": 0.446,
+              "catchup_s": null,
+              "transactions": 41872
+            },
+            {
+              "mode": "none",
+              "run": 4,
+              "tps": 1371.369756,
+              "latency_ms": 5.818,
+              "stddev_ms": 0.714,
+              "catchup_s": null,
+              "transactions": 41149
+            },
+            {
+              "mode": "none",
+              "run": 5,
+              "tps": 1363.561553,
+              "latency_ms": 5.848,
+              "stddev_ms": 0.773,
+              "catchup_s": null,
+              "transactions": 40911
+            },
+            {
+              "mode": "none",
+              "run": 6,
+              "tps": 1326.122789,
+              "latency_ms": 6.005,
+              "stddev_ms": 1.19,
+              "catchup_s": null,
+              "transactions": 39790
+            },
+            {
+              "mode": "pgduet",
+              "run": 1,
+              "tps": 1305.471323,
+              "latency_ms": 6.114,
+              "stddev_ms": 1.295,
+              "catchup_s": 0.633,
+              "transactions": 39166
+            },
+            {
+              "mode": "pgduet",
+              "run": 2,
+              "tps": 1221.700987,
+              "latency_ms": 6.53,
+              "stddev_ms": 3.739,
+              "catchup_s": 0.393,
+              "transactions": 36659
+            },
+            {
+              "mode": "pgduet",
+              "run": 3,
+              "tps": 1318.951023,
+              "latency_ms": 6.05,
+              "stddev_ms": 1.252,
+              "catchup_s": 0.634,
+              "transactions": 39570
+            },
+            {
+              "mode": "pgduet",
+              "run": 4,
+              "tps": 1378.506281,
+              "latency_ms": 5.788,
+              "stddev_ms": 0.854,
+              "catchup_s": 0.633,
+              "transactions": 41359
+            },
+            {
+              "mode": "pgduet",
+              "run": 5,
+              "tps": 1380.54179,
+              "latency_ms": 5.785,
+              "stddev_ms": 0.911,
+              "catchup_s": 0.631,
+              "transactions": 41421
+            },
+            {
+              "mode": "pgduet",
+              "run": 6,
+              "tps": 1204.85389,
+              "latency_ms": 6.618,
+              "stddev_ms": 1.853,
+              "catchup_s": 0.627,
+              "transactions": 36151
+            }
+          ],
+          "summary": {
+            "plain": {
+              "tps": 1342.782807,
+              "latency_ms": 5.932,
+              "catchup_s": 0.632,
+              "min_tps": 1256.843649,
+              "max_tps": 1380.107755,
+              "all_transactions": 239392
+            },
+            "none": {
+              "tps": 1371.369756,
+              "latency_ms": 5.818,
+              "catchup_s": null,
+              "min_tps": 1326.122789,
+              "max_tps": 1395.509959,
+              "all_transactions": 245864
+            },
+            "pgduet": {
+              "tps": 1318.951023,
+              "latency_ms": 6.05,
+              "catchup_s": 0.631,
+              "min_tps": 1204.85389,
+              "max_tps": 1380.54179,
+              "all_transactions": 234326
+            }
+          },
+          "tps_change_from_plain_pct": -1.77,
+          "final_pgduet_verify": {
+            "accounts": {
+              "rows": 1000000,
+              "hash": "576654518988345767495630"
+            },
+            "branches": {
+              "rows": 10,
+              "hash": "6825234436831945710"
+            },
+            "history": {
+              "rows": 234326,
+              "hash": "135018183004818043975520"
+            },
+            "tellers": {
+              "rows": 100,
+              "hash": "59938502470291666052"
+            }
+          },
+          "selinux": "enforcing",
+          "started": "2026-12-15T04:52:26+00:00",
+          "ended": "2026-12-15T05:02:23+00:00"
+        }
+      ],
+      "summary": {
+        "median_tps": {
+          "none": 1325.1360880000002,
+          "plain": 1333.703628,
+          "pgduet": 1348.239905
+        },
+        "median_change_pct": 0.24,
+        "min_change_pct": -7.35,
+        "max_change_pct": 6.31,
+        "transactions_with_pgduet": 1403962,
+        "faster_count": 3
+      }
+    }
+  ]
+}

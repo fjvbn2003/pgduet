@@ -33,3 +33,5 @@ echo "13 offline validation cases passed"
 test/ownership.sh
 bash test/assertions.sh
 bash test/check-benchmark.sh
+bash test/check-series.sh
+bash test/check-scenarios.sh

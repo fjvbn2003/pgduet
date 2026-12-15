@@ -98,6 +98,44 @@ users, other databases, non-managed tables and in-flight transactions
 separately. Logical replication is bidirectional. If one node is down,
 this check cannot authorize writes on the other one.
 
+## Verify the expected tables
+
+Pause application writes and schema changes on both nodes. Drain open
+transactions and check replication. Choose required names from an
+independent deployment record. A table missing from **both** registries
+cannot be detected by comparing those registries alone.
+
+```sh
+bin/pgduet check --app-role orders_app --writer none --json
+bin/pgduet wait --timeout 60
+bin/pgduet verify --require-table public.orders --require-table public.customers --fk
+```
+
+Adapt the first line to your login and expected grant state. Each
+`--require-table` takes a simple case-sensitive `schema.table` name,
+as printed by `verify`. It adds a requirement and keeps every managed
+table in the comparison. Exit 0 means the sampled checks matched. Exit 2
+reports a difference, including one-sided registration. Exit 1 means the
+comparison could not finish, including a required name absent on both sides,
+the wrong node ID, an empty inventory or insufficient visibility.
+
+`wait` and `verify --wait` **write** heartbeats. They check both node IDs,
+then wait in each direction for a receipt with the sender, sequence and
+original timestamp of that send. A high old sequence number alone cannot
+satisfy the check. Allow for connection and query time on top of the retry
+budget. A heartbeat can pass while a particular table is outside publication.
+Keep the replication and application checks.
+
+Plain `verify` takes one read-only repeatable-read snapshot on A, then one
+on B. It sets [`row_security`](https://www.postgresql.org/docs/16/ddl-rowsecurity.html)
+to `off` so a query that would filter rows fails. It grants no extra
+privileges. It compares column names, formatted types, array dimensions,
+nullability, identity and generation flags, collation names and primary key
+order, then row counts and aggregate hashes. `--diff` and `--fk` take
+additional reads. The snapshots do not share a timestamp. Hash collisions
+are possible. Compare full DDL, constraints and acknowledged writes separately.
+See [tested failure cases](../test/results/verify-scope.md).
+
 ## Collect from a scheduler
 
 With [Duet Lab](https://github.com/fjvbn2003/duet-lab) checked out alongside this repository, run the following once a minute as the same operator. Use a private writable directory already configured in node_exporter and readable by the exporter.
@@ -131,8 +169,9 @@ Schedule one change at a time across the pair. A DDL change can succeed on only 
 
 Use this procedure for the pgduet SQL functions and generated triggers.
 An engine major-version upgrade has [different prerequisites](versions.md).
-For example, existing installations need the new function to avoid repeated
-table scans during [large deletes](../test/results/tombstone-plan.md).
+Refresh existing triggers to avoid repeated table scans during
+[large inserts](../test/results/insert-plan.md) and
+[large deletes](../test/results/tombstone-plan.md).
 
 1. Back up both sites independently and test a restore. Compare the database,
    host, role and intended pgduet node ID behind each DSN. Record the current

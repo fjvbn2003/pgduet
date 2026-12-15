@@ -93,6 +93,38 @@ JSON의 `reasons`와 Prometheus의 장애 레이블에는 `a_` 또는 `b_` 뒤�
 복제는 양방향으로 유지됩니다. 상대 노드를 확인할 수 없는 상태에서 이 검사로
 다른 노드에 쓰기를 허용할 수 없습니다.
 
+## 필수 테이블 검증
+
+두 노드에서 애플리케이션 쓰기와 DDL을 멈추고 진행 중인 트랜잭션을 정리합니다.
+필수 테이블 이름은 배포 명세처럼 두 DB와 독립적인 기록에서 가져옵니다.
+양쪽 관리 목록에서 모두 빠진 이름은 목록끼리 비교해도 찾을 수 없습니다.
+
+```sh
+bin/pgduet check --app-role orders_app --writer none --json
+bin/pgduet wait --timeout 60
+bin/pgduet verify --require-table public.orders --require-table public.customers --fk
+```
+
+첫 명령의 계정과 기대 권한은 환경에 맞게 바꿉니다. `--require-table`에는
+`verify`가 출력하는 대소문자 그대로 단순한 `스키마.테이블`을 하나씩 지정합니다.
+다른 관리 테이블도 모두 비교합니다. 종료 코드 0은 검사한 항목이 같다는 뜻입니다.
+2는 한쪽에만 등록된 경우를 포함한 차이입니다. 1은 비교를 완료할 수 없는 경우로,
+양쪽에 없는 필수 테이블, 잘못된 노드 ID, 빈 관리 목록, 조회 권한 부족 등이 해당합니다.
+
+`wait`와 `verify --wait`는 하트비트를 **씁니다**. 두 노드의 ID를 먼저 확인하고
+방향별로 이번에 보낸 노드 번호, 순번, 발신 시각이 모두 맞는 수신 기록을 기다립니다.
+예전의 큰 순번만으로는 통과하지 않습니다. 재시도 시간 외에 접속과 쿼리 시간이
+필요합니다. 특정 테이블이 발행에서 빠져도 하트비트는 도착할 수 있으므로
+복제 설정과 실제 업무 기록도 확인하세요.
+
+`verify`는 A, B 순서로 각 노드에서 읽기 전용 반복 읽기 스냅샷을 하나씩 사용합니다.
+[`row_security`](https://www.postgresql.org/docs/16/ddl-rowsecurity.html)를
+`off`로 두어 조회할 때 행이 가려지면 실패합니다. 추가 권한은 생기지 않습니다.
+열 이름과 타입, 배열 차원, NULL 허용 여부, 식별·생성 열 속성, 정렬 규칙 이름,
+기본 키 순서, 행 수와 집계 해시를 비교합니다. `--diff`와 `--fk`는 추가로 조회합니다.
+두 스냅샷은 시점이 다르고 해시 충돌도 가능합니다. 전체 DDL, 제약 조건, 승인한
+쓰기 내역은 별도로 대조하세요. [재현 시험](../test/results/verify-scope.md#한국어)
+
 ## 주기적으로 수집하기
 
 이 저장소 옆에 [Duet Lab](https://github.com/fjvbn2003/duet-lab/blob/main/README.ko.md)을 받아 두고 같은 운영 계정에서 매분 아래 명령을 실행합니다. node_exporter에 미리 설정한 전용 디렉터리에 수집 계정의 쓰기 권한과 내보내기 프로세스의 읽기 권한이 필요합니다.
@@ -126,8 +158,9 @@ bin/pgduet purge --dry-run --tombstones '30 days' --conflicts '90 days'
 
 pgduet의 SQL 함수와 테이블별 트리거를 갱신하는 절차입니다. PostgreSQL 자체의
 메이저 버전 변경에는 [별도 절차](versions.md)가 필요합니다. 기존 설치에서
-[대량 삭제의 반복 조회 문제](../test/results/tombstone-plan.md#한국어)를 해결하려면
-새 SQL을 적용하세요.
+[대량 삽입](../test/results/insert-plan.md#한국어)과
+[대량 삭제](../test/results/tombstone-plan.md#한국어) 중에 발생하는 반복 조회 문제를
+해결하려면 새 SQL을 적용해 기존 트리거도 다시 만드세요.
 
 1. 양쪽을 독립적으로 백업하고 복원을 확인합니다. DSN이 가리키는 서버, 데이터베이스,
    권한, 노드 번호를 확인합니다. 기존 CLI와 SQL 리비전을 기록하고 새 파일을 함께

@@ -2,7 +2,29 @@
 
 ## [Unreleased]
 
-### Large deletes and upgrades
+### Verification and test safety
+
+- Require node A to identify as 1 and B as 2. Reject empty inventories
+  and row security filters. Compare column properties and primary key
+  order inside one read-only snapshot per node. `--require-table` lets
+  operators check independently known names.
+- Match each heartbeat by sender, sequence and sender timestamp, even
+  after the sequence was reset. Check both node IDs before sending.
+- Require `PGDUET_TEST_DISPOSABLE=yes` for destructive DSN tests. Refuse
+  unmatched test prefixes and malformed comparisons. Check the entire
+  scenario list before starting the first test. An empty argument used
+  to select every scenario, including a rebuild. Fix the Bash 3.2
+  expansion of JSON paths in the version tests.
+- Stop a benchmark on missing metrics, a failed transaction, incomplete
+  initial sync, unconfirmed WAL or a mismatch in accounts or history.
+  Exercise all three modes on PostgreSQL 16 in CI. See the
+  [comparative measurements](test/results/paired-benchmark.md).
+
+### Large inserts, deletes and upgrades
+
+- Prefer indexed primary-key lookups in generated triggers when a
+  freshly analyzed table grows in a single statement. Upgrade the SQL to
+  refresh existing triggers. [Scans per role and upgrade drill](test/results/insert-plan.md).
 
 - Keep the latest tombstone lookup on the existing key index when a tiny
   table grows in a single transaction. [Reproduce the scan counts](test/results/tombstone-plan.md).

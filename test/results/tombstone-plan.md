@@ -41,15 +41,15 @@ There is no replication link in this measurement.
 
 | PostgreSQL | CPU | SQL | Deleted | Loop (ms) | Index scans | Rows read by sequential scans |
 | --- | --- | --- | ---: | ---: | ---: | ---: |
-| 16.16 | aarch64 | previous | 9,000 | 21,206.675 | 0 | 40,900,500 |
-| 16.16 | aarch64 | updated | 9,000 | 204.304 | 9,000 | 0 |
-| 16.16 | aarch64 | updated | 75,000 | 1,715.463 | 75,000 | 0 |
-| 19.0 | x86_64 | previous | 9,000 | 15,157.802 | 0 | 40,900,500 |
-| 19.0 | x86_64 | updated | 9,000 | 169.804 | 9,000 | 0 |
-| 19.0 | x86_64 | updated | 75,000 | 1,663.918 | 75,000 | 0 |
-| 16.16 | x86_64 | updated | 9,000 | 185.839 | 9,000 | 0 |
-| 17.12 | x86_64 | updated | 9,000 | 164.123 | 9,000 | 0 |
-| 18.7 | x86_64 | updated | 9,000 | 172.791 | 9,000 | 0 |
+| 16.16 | aarch64 | previous | 9,000 | 22,610.740 | 0 | 40,900,500 |
+| 16.16 | aarch64 | updated | 9,000 | 206.758 | 9,000 | 0 |
+| 16.16 | aarch64 | updated | 75,000 | 1,807.210 | 75,000 | 0 |
+| 19.0 | x86_64 | previous | 9,000 | 15,092.420 | 0 | 40,900,500 |
+| 19.0 | x86_64 | updated | 9,000 | 175.264 | 9,000 | 0 |
+| 19.0 | x86_64 | updated | 75,000 | 1,725.545 | 75,000 | 0 |
+| 16.16 | x86_64 | updated | 9,000 | 176.845 | 9,000 | 0 |
+| 17.12 | x86_64 | updated | 9,000 | 177.562 | 9,000 | 0 |
+| 18.7 | x86_64 | updated | 9,000 | 164.857 | 9,000 | 0 |
 
 Each line is one run on a shared test host. The previous version used
 [04d15d7](https://github.com/fjvbn2003/pgduet/blob/04d15d7addb9c75b2e5b9e41142fdaab95a7a349/sql/pgduet.sql)

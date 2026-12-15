@@ -3,6 +3,7 @@
 #   none    no replication at all
 #   plain   built-in bidirectional logical replication (origin = none), nothing else
 #   pgduet  the same with pgduet installed
+# BENCH_ORDER sets the order of these three modes (e.g. pgduet,plain,none).
 # Each mode runs BENCH_RUNS times (default 4); the first run is a warm-up and is
 # dropped, the median of the rest is reported. Run after the scenario tests (or
 # on fresh containers): it needs the slot name pgduet_sub to be free.
@@ -10,12 +11,12 @@ set -euo pipefail
 export LC_ALL=C
 . "$(dirname "$0")/bench-report.sh"
 
+bench_validate || exit 2
 RUNS="${BENCH_RUNS:-4}"
 SECS="${BENCH_SECS:-30}"
 CLIENTS="${BENCH_CLIENTS:-8}"
 SCALE="${BENCH_SCALE:-10}"
-bench_count "$RUNS" 2 && bench_count "$SECS" 1 && bench_count "$CLIENTS" 1 && bench_count "$SCALE" 1 ||
-    { echo "expected positive counts and at least two runs per mode" >&2; exit 2; }
+ORDER="${BENCH_ORDER-none,plain,pgduet}"
 . "$(dirname "$0")/lib.sh"
 OUT="${BENCH_OUT:-$TEST_DIR/.bench}"
 [ ! -d "$OUT" ] || { echo "BENCH_OUT must be a file" >&2; exit 2; }
@@ -99,41 +100,54 @@ one_mode() {  # one_mode MODE SLOT
 
 echo "mode	run	tps	latency_ms	stddev_ms	catchup_s	transactions"
 
-# (a) no replication
-prepare bench_none
-one_mode none ""
-
-# (b) plain bidirectional logical replication
-prepare bench_plain
-dump_schema_a bench_plain | psql_b bench_plain >/dev/null 2>&1
-DB=bench_plain
-sb "TRUNCATE pgbench_accounts, pgbench_branches, pgbench_tellers, pgbench_history" >/dev/null
-sboth "CREATE PUBLICATION lr_pub FOR ALL TABLES"
-sb "CREATE SUBSCRIPTION lr_sub CONNECTION '$(peer_conn a)' PUBLICATION lr_pub WITH (origin = none, copy_data = true)" >/dev/null 2>&1
-sa "CREATE SUBSCRIPTION lr_sub CONNECTION '$(peer_conn b)' PUBLICATION lr_pub WITH (origin = none, copy_data = false)" >/dev/null 2>&1
 _synced() {
     local q="SELECT count(*) FROM pg_subscription_rel r JOIN pg_subscription s ON s.oid=r.srsubid
              WHERE s.subname='lr_sub' AND r.srsubstate='r'"
     [ "$(sb "$q")" = 4 ] && [ "$(sa "$q")" = 4 ]
 }
-wait_until 600 _synced || { echo "initial copy incomplete" >&2; exit 1; }
-check_copy
-one_mode plain lr_sub
-sboth "DROP SUBSCRIPTION lr_sub"
 
-# (c) pgduet
-prepare bench_duet
-use_db bench_duet
-pgduet init --all --copy-schema >/dev/null
-check_copy
-one_mode pgduet pgduet_sub
-pgduet verify --wait 120 --require-table public.pgbench_history --require-table public.pgbench_accounts | sed 's/^/  /'
-pgduet teardown --yes --purge >/dev/null 2>&1
+run_plain() {
+    prepare bench_plain
+    dump_schema_a bench_plain | psql_b bench_plain >/dev/null 2>&1
+    DB=bench_plain
+    sb "TRUNCATE pgbench_accounts, pgbench_branches, pgbench_tellers, pgbench_history" >/dev/null
+    sboth "CREATE PUBLICATION lr_pub FOR ALL TABLES"
+    sb "CREATE SUBSCRIPTION lr_sub CONNECTION '$(peer_conn a)' PUBLICATION lr_pub WITH (origin = none, copy_data = true)" >/dev/null 2>&1
+    sa "CREATE SUBSCRIPTION lr_sub CONNECTION '$(peer_conn b)' PUBLICATION lr_pub WITH (origin = none, copy_data = false)" >/dev/null 2>&1
+    wait_until 600 _synced || { echo "initial copy incomplete" >&2; exit 1; }
+    check_copy
+    one_mode plain lr_sub
+    sboth "DROP SUBSCRIPTION lr_sub"
+}
+
+run_pgduet() {
+    prepare bench_duet
+    use_db bench_duet
+    pgduet init --all --copy-schema >/dev/null
+    check_copy
+    one_mode pgduet pgduet_sub
+    pgduet verify --wait 120 --require-table public.pgbench_history --require-table public.pgbench_accounts | sed 's/^/  /'
+    pgduet teardown --yes --purge >/dev/null 2>&1
+}
+
+# Collect the list before invoking clients. docker exec -i can consume
+# the rest of a read loop's standard input.
+IFS=, read -r -a modes <<< "$ORDER"
+for mode in "${modes[@]}"; do
+    case "$mode" in
+        none) prepare bench_none; one_mode none "" ;;
+        plain) run_plain ;;
+        pgduet) run_pgduet ;;
+        *) echo "invalid benchmark mode" >&2; exit 2 ;;
+    esac
+done
 
 DB=postgres
 for d in bench_none bench_plain bench_duet; do sboth "DROP DATABASE IF EXISTS $d WITH (FORCE)"; done
 
 echo
+bench_complete "$ORDER" "$RUNS" <"$report" ||
+    { echo "incomplete benchmark report" >&2; exit 1; }
 mv "$report" "$OUT"
 echo "median of runs 2..$RUNS (run 1 is warm-up)"
 for m in none plain pgduet; do

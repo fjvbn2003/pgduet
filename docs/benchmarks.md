@@ -1,5 +1,12 @@
 # Benchmarks
 
+Start with the [current single-writer comparison](../test/results/paired-benchmark.md).
+It includes all runs, the native logical replication baseline and
+post-run data checks on three systems. The earlier experiments below
+used their own workload and sampling rules.
+
+## Earlier VM tests
+
 What pgduet costs, measured on two virtual machines on two different physical
 machines, next to the same measurements without replication and with plain
 built-in logical replication. Every number here was measured; anything not

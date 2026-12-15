@@ -24,6 +24,13 @@
 # The peer (node B) needs: sudo, systemd unit PGDUET_SERVICE (postgresql-16),
 # pg_ctl at PGDUET_PG_CTL, data directory PGDUET_PGDATA, nft for the firewall,
 # chronyd for s7. s8 runs PGDUET_REBUILD_CMD on node B to recreate an empty server.
+# An empty argument, a glob or a misspelling must never select all tests.
+# Check the entire list before running even the first destructive operation.
+if [ "$#" -eq 0 ]; then set -- s1 s2 s3 s3b s4 s5 s6 s7 s8; fi
+for s in "$@"; do
+    case "$s" in s[1-8]|s3b) ;; *) echo "unknown scenario $s" >&2; exit 1 ;; esac
+done
+
 . "$(dirname "$0")/lib.sh"
 [ "$PGDUET_MODE" = dsn ] || { echo "scenarios.sh runs in dsn mode only (see lib.sh)" >&2; exit 1; }
 [ -n "${PGDUET_B_SH:-}" ] || { echo "set PGDUET_B_SH (how to run a shell command on node B)" >&2; exit 1; }
@@ -38,7 +45,7 @@ REBUILD_CMD="${PGDUET_REBUILD_CMD:-}"
 PART_MIN="${SCEN_PART_MIN:-30}"
 SKEW="${SCEN_SKEW:-40}"
 OUT="${SCEN_OUT:-$TEST_DIR/.scenarios}"
-WORK="$(mktemp -d "${TMPDIR:-/tmp}/pgduet-scen.XXXXXX")"
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/pgduet-scen.XXXXXX")" || exit 1
 export PGCONNECT_TIMEOUT=3
 [ -s "$OUT" ] || printf 'scenario\twrites_a_ok\twrites_a_failed\twrites_b_ok\twrites_b_failed\trecovery_s\tverify\tconflicts_a\tconflicts_b\tnote\n' > "$OUT"
 
@@ -113,7 +120,7 @@ recovered() {
 }
 
 finish_scenario() {  # finish_scenario NAME T0 T1 RECOVERY NOTE
-    local v ca cb pa pb
+    local v ca cb pa_ok pa_f pb_ok pb_f
     if pgduet verify --wait 600 > "$WORK/verify" 2>&1; then v=OK; pass "$1: nodes identical after recovery"
     else v=DIFF; fail "$1: nodes identical after recovery"; sed 's/^/        /' "$WORK/verify"; fi
     ca=$(( $(sa "SELECT count(*) FROM pgduet.conflict_log") - C0A ))
@@ -408,9 +415,7 @@ s8() {
     finish_scenario s8 "$t0" "$t1" "$rec" "B wiped (data directory removed, new cluster) while A kept writing; the whole rebuild took $(since "$t0") s. $LOAD_NOTE"
 }
 
-ALL="s1 s2 s3 s3b s4 s5 s6 s7 s8"
-for s in ${*:-$ALL}; do
-    case " $ALL " in *" $s "*) ;; *) echo "unknown scenario $s" >&2; exit 1 ;; esac
+for s in "$@"; do
     T_NAME="scenario-$s" "$s"
     echo
 done

@@ -11,8 +11,9 @@ sets up bidirectional logical replication, resolves competing changes a row
 at a time, and keeps the losing rows for review. It runs on PostgreSQL 16+
 with Bash and SQL, without an extension or a separate daemon.
 
-> **Read this first.** Two nodes cannot form a quorum. While the nodes cannot
-> reach each other, both keep accepting writes. If both sides change the
+> **Read this first.** A majority of two requires both nodes. pgduet does
+> not wait for that majority. By default, both sites accept writes even when
+> they cannot reach each other. If both sides change the
 > **same row** during that time, only one change survives once they reconnect;
 > the other is discarded. Every discarded write is kept in
 > `pgduet.conflict_log` (with the full row), but nothing merges it back for
@@ -50,8 +51,12 @@ Rocky Linux 9 VMs on separate machines ([benchmarks](docs/benchmarks.md),
 
 - **Balances, counters, stock levels, anything where every write must count.**
   `UPDATE account SET balance = balance - 10` on both nodes during a partition
-  becomes one deduction, not two. Use a primary with a hot standby (built-in
-  streaming replication, plus a failover manager) instead.
+  becomes a single deduction. Use one primary and a standby. If every
+  acknowledged transaction must reach the standby, plan for
+  [synchronous replication](https://www.postgresql.org/docs/16/warm-standby.html#SYNCHRONOUS-REPLICATION)
+  and blocked commits. Verify the commit setting in the application
+  transaction. Require operator approval and external fencing before
+  switching to the standby.
 - Tables with UNIQUE constraints besides the primary key that both nodes write
   concurrently (see Known limitations).
 - When you cannot keep the nodes' clocks in sync with NTP.
@@ -75,7 +80,7 @@ export PGDUET_B_DSN="host=db-b dbname=app user=postgres"
 bin/pgduet init --tables orders,customers   # node A has the data; B gets the schema and a copy
 #   or: bin/pgduet init --all --copy-schema
 bin/pgduet status
-bin/pgduet verify --wait 60
+bin/pgduet verify --wait 60 --require-table public.orders --require-table public.customers
 bin/pgduet ddl "ALTER TABLE orders ADD COLUMN note text"
 bin/pgduet conflicts --since '1 day'
 bin/pgduet purge --dry-run --tombstones '7 days'
@@ -87,6 +92,11 @@ and workers, existing subscriptions) and refuses to touch anything if a check
 fails or a selected table has no primary key. Each managed table gets three
 columns, `pgduet_ts`, `pgduet_node` and `pgduet_born`, and four triggers
 ([design notes](docs/design.md)).
+
+List critical tables from a trusted application inventory. `--require-table`
+checks each name and leaves the other managed tables in scope. Read the
+[comparison rules](docs/operations.md#verify-the-expected-tables) and
+[reproduction tests](test/results/verify-scope.md).
 
 ## Monitor an existing pair
 
@@ -242,7 +252,7 @@ listed. "not confirmed" means the source we read did not say.
 
 | | License | Needs a server extension | Conflict handling |
 |---|---|---|---|
-| **pgduet** | not chosen yet | No (SQL, PL/pgSQL, bash) | Row-level last writer wins by `(timestamp, node)`, delete wins over update, tombstones; losers logged |
+| **pgduet** | [MIT-0](LICENSE) | No (SQL, PL/pgSQL, bash) | Row-level last writer wins by `(timestamp, node)`, delete wins over update, tombstones; losers logged |
 | [pgEdge Spock](https://github.com/pgEdge/spock) | PostgreSQL License | Yes (`shared_preload_libraries = 'spock'`, `CREATE EXTENSION`) | Configurable `spock.conflict_resolution`, e.g. `last_update_wins` using commit timestamps; an INSERT of an existing row is turned into an UPDATE by default |
 | [AWS pgactive](https://github.com/aws/pgactive) | Apache-2.0 | Yes (a PostgreSQL extension) | Last-update-wins or a custom handler; an UPDATE that arrives after a DELETE is discarded; conflict history table ([AWS docs](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/Appendix.PostgreSQL.CommonDBATasks.pgactive.actact.replication.html)) |
 | [EDB Postgres Distributed](https://www.enterprisedb.com/docs/pgd/latest/) | Commercial, under an EDB subscription (our reading of EDB's licensing pages; the exact terms were not confirmed) | Yes (`bdr` in `shared_preload_libraries`) | Default `update_if_newer`, last update wins by commit timestamp |
@@ -251,7 +261,16 @@ listed. "not confirmed" means the source we read did not say.
 
 ## Measured cost
 
-### In containers
+[Compare all three modes and download the results](test/results/paired-benchmark.md)
+for Docker on arm64 and amd64 and two separate Rocky Linux hosts. The
+test counts completed transactions and checks the replicated data.
+The [six-order comparison](test/results/paired-benchmark.md#varying-the-order)
+uses `BENCH_ORDER` to vary the mode order and [test/bench-series.sh](test/bench-series.sh)
+to report the median and change within each order.
+See also [large inserts after an upgrade](test/results/insert-plan.md)
+and [what a matching pair can hide](test/results/verify-scope.md).
+
+### Earlier container results
 
 Workload: `pgbench -N` (simple update: one UPDATE of `pgbench_accounts`, one
 SELECT, one INSERT into `pgbench_history` per transaction), scale 10, 8 clients,
@@ -384,10 +403,15 @@ local insert and an incoming insert of the same key met at the same moment
 set `wal_retrieve_retry_interval = 1s`; with the default of 5 s each such retry
 delays replication by about 5 s.
 
-The same suite also runs against two real servers (`PGDUET_MODE=dsn`, see
-`test/lib.sh`); the partition is then either a disabled subscription or a
-firewall rule (`PGDUET_PARTITION=firewall`). On the two VMs described under
-"Measured cost", with the current code, both ways passed **277 checks, 0
+**Destructive test mode** requires two disposable database servers.
+The tests can drop several databases and replication slots, change server
+settings and interrupt traffic. Some [fault scenarios](docs/scenarios.md)
+can reboot or rebuild a host. Set `PGDUET_MODE=dsn PGDUET_TEST_DISPOSABLE=yes`
+only for that test command after checking the hosts and backups. See `test/lib.sh`.
+This acknowledgement applies only to scripts in `test/`.
+
+Earlier tests used a disabled subscription and a firewall rule
+(`PGDUET_PARTITION=firewall`) on the two VMs under "Measured cost". Both ways passed **277 checks, 0
 failed** (`RANDOM_RUNS=6 RANDOM_SECS=40 SKEW_RUNS=10`; t12 needs Docker and
 was skipped); the randomized test converged in all 6 runs of each (about
 33,000 transactions on node 1 and 11,000 on node 2 per run). The container

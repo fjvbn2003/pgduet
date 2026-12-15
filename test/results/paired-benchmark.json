@@ -1,0 +1,1389 @@
+{
+  "schema": 1,
+  "date_utc": "2026-12-15",
+  "workload": {
+    "pgbench": [
+      "-n",
+      "-N",
+      "-c",
+      "8",
+      "-j",
+      "4",
+      "-T",
+      "30",
+      "-P",
+      "30"
+    ],
+    "scale": 10,
+    "node": "A",
+    "memory_per_container": "1 GiB",
+    "order": [
+      "none",
+      "plain",
+      "pgduet"
+    ],
+    "runs": 6,
+    "discarded_runs": [
+      1
+    ],
+    "summary": "median"
+  },
+  "previous_sql": {
+    "source_sha256": {
+      "bin/pgduet": "9c2bcece931b0d332aa6beb3ef38584197085403ec5f42b010960599bff855e4",
+      "sql/pgduet.sql": "73e2f8d2997e4a7db27a9dd887eb6ba6a2be1df23562d18233537dfeb23b0263",
+      "test/bench.sh": "8671c977db91ee1c9830a486dece583043bdc5f7b39578262926c170520d7f64",
+      "test/bench-report.sh": "5afdeae60dd4a6eb152daa1a7cfd9b7c9ba0b98c7947862c799109b011c69843",
+      "test/lib.sh": "bfbd15958117af3e76c75f95b11b1fe50de109c87ba3a78bbf60783e939d82d3"
+    },
+    "hosts": [
+      {
+        "label": "macOS",
+        "os": "macOS 26.5.2",
+        "runtime": "Docker Desktop Engine 29.7.2",
+        "architecture": "arm64",
+        "hosts": 1,
+        "link": "Docker bridge",
+        "image_id": "sha256:3950ad7c3148ca2175ef1b6c36c9efbf78957ae8fbe8b3a5d7c35af50500382f",
+        "server_version": "16.16 (Debian 16.16-1.pgdg13+1)",
+        "tsv_sha256": "f0603c43159e4eabce73c7afa225fdf285f5fa5287d280fb068be54c23fddf3a",
+        "samples": [
+          {
+            "mode": "none",
+            "run": 1,
+            "tps": 9349.628689,
+            "latency_ms": 0.852,
+            "stddev_ms": 0.396,
+            "catchup_s": null,
+            "transactions": 280464
+          },
+          {
+            "mode": "none",
+            "run": 2,
+            "tps": 9287.569528,
+            "latency_ms": 0.858,
+            "stddev_ms": 0.42,
+            "catchup_s": null,
+            "transactions": 278605
+          },
+          {
+            "mode": "none",
+            "run": 3,
+            "tps": 9071.346064,
+            "latency_ms": 0.878,
+            "stddev_ms": 0.432,
+            "catchup_s": null,
+            "transactions": 272132
+          },
+          {
+            "mode": "none",
+            "run": 4,
+            "tps": 8712.101943,
+            "latency_ms": 0.914,
+            "stddev_ms": 0.477,
+            "catchup_s": null,
+            "transactions": 261346
+          },
+          {
+            "mode": "none",
+            "run": 5,
+            "tps": 8579.297371,
+            "latency_ms": 0.928,
+            "stddev_ms": 0.504,
+            "catchup_s": null,
+            "transactions": 257359
+          },
+          {
+            "mode": "none",
+            "run": 6,
+            "tps": 8543.323665,
+            "latency_ms": 0.932,
+            "stddev_ms": 0.495,
+            "catchup_s": null,
+            "transactions": 256301
+          },
+          {
+            "mode": "plain",
+            "run": 1,
+            "tps": 8594.42046,
+            "latency_ms": 0.928,
+            "stddev_ms": 0.656,
+            "catchup_s": 0.627,
+            "transactions": 257836
+          },
+          {
+            "mode": "plain",
+            "run": 2,
+            "tps": 8712.301079,
+            "latency_ms": 0.915,
+            "stddev_ms": 0.675,
+            "catchup_s": 0.61,
+            "transactions": 261343
+          },
+          {
+            "mode": "plain",
+            "run": 3,
+            "tps": 8900.643244,
+            "latency_ms": 0.896,
+            "stddev_ms": 0.583,
+            "catchup_s": 0.629,
+            "transactions": 267023
+          },
+          {
+            "mode": "plain",
+            "run": 4,
+            "tps": 8824.696589,
+            "latency_ms": 0.903,
+            "stddev_ms": 0.577,
+            "catchup_s": 0.61,
+            "transactions": 264714
+          },
+          {
+            "mode": "plain",
+            "run": 5,
+            "tps": 8840.158464,
+            "latency_ms": 0.902,
+            "stddev_ms": 0.53,
+            "catchup_s": 0.614,
+            "transactions": 265223
+          },
+          {
+            "mode": "plain",
+            "run": 6,
+            "tps": 8736.546506,
+            "latency_ms": 0.912,
+            "stddev_ms": 0.678,
+            "catchup_s": 0.614,
+            "transactions": 262103
+          },
+          {
+            "mode": "pgduet",
+            "run": 1,
+            "tps": 2380.210335,
+            "latency_ms": 3.359,
+            "stddev_ms": 1.712,
+            "catchup_s": 0.616,
+            "transactions": 71408
+          },
+          {
+            "mode": "pgduet",
+            "run": 2,
+            "tps": 7698.540465,
+            "latency_ms": 1.036,
+            "stddev_ms": 1.097,
+            "catchup_s": 0.637,
+            "transactions": 230977
+          },
+          {
+            "mode": "pgduet",
+            "run": 3,
+            "tps": 7732.690851,
+            "latency_ms": 1.032,
+            "stddev_ms": 0.981,
+            "catchup_s": 0.631,
+            "transactions": 231967
+          },
+          {
+            "mode": "pgduet",
+            "run": 4,
+            "tps": 7610.663303,
+            "latency_ms": 1.048,
+            "stddev_ms": 1.129,
+            "catchup_s": 0.603,
+            "transactions": 228294
+          },
+          {
+            "mode": "pgduet",
+            "run": 5,
+            "tps": 7726.452381,
+            "latency_ms": 1.033,
+            "stddev_ms": 0.892,
+            "catchup_s": 0.645,
+            "transactions": 231760
+          },
+          {
+            "mode": "pgduet",
+            "run": 6,
+            "tps": 7489.709932,
+            "latency_ms": 1.065,
+            "stddev_ms": 1.04,
+            "catchup_s": 0.427,
+            "transactions": 224708
+          }
+        ],
+        "summary": {
+          "none": {
+            "tps": 8712.101943,
+            "latency_ms": 0.914,
+            "catchup_s": null,
+            "min_tps": 8543.323665,
+            "max_tps": 9287.569528,
+            "all_transactions": 1606207
+          },
+          "plain": {
+            "tps": 8824.696589,
+            "latency_ms": 0.903,
+            "catchup_s": 0.614,
+            "min_tps": 8712.301079,
+            "max_tps": 8900.643244,
+            "all_transactions": 1578242
+          },
+          "pgduet": {
+            "tps": 7698.540465,
+            "latency_ms": 1.036,
+            "catchup_s": 0.631,
+            "min_tps": 7489.709932,
+            "max_tps": 7732.690851,
+            "all_transactions": 1219114
+          }
+        },
+        "tps_change_from_plain_pct": -12.76,
+        "final_pgduet_verify": {
+          "accounts": {
+            "rows": 1000000,
+            "hash": "576582221832636759232202"
+          },
+          "branches": {
+            "rows": 10,
+            "hash": "6825234436831945710"
+          },
+          "history": {
+            "rows": 1219114,
+            "hash": "702852715570579352523825"
+          },
+          "tellers": {
+            "rows": 100,
+            "hash": "59938502470291666052"
+          }
+        }
+      },
+      {
+        "label": "Ubuntu",
+        "os": "Ubuntu 24.04.5",
+        "runtime": "Docker Engine 29.1.3",
+        "architecture": "amd64",
+        "hosts": 1,
+        "link": "Docker bridge",
+        "image_id": "sha256:3950ad7c3148ca2175ef1b6c36c9efbf78957ae8fbe8b3a5d7c35af50500382f",
+        "server_version": "16.16 (Debian 16.16-1.pgdg13+1)",
+        "tsv_sha256": "ac3c392a75ee19fc9a41e2c570f8bcde47a081b8ede49242caba73dd292cb2fa",
+        "samples": [
+          {
+            "mode": "none",
+            "run": 1,
+            "tps": 1328.955332,
+            "latency_ms": 6.017,
+            "stddev_ms": 1.369,
+            "catchup_s": null,
+            "transactions": 39882
+          },
+          {
+            "mode": "none",
+            "run": 2,
+            "tps": 1341.699371,
+            "latency_ms": 5.959,
+            "stddev_ms": 0.981,
+            "catchup_s": null,
+            "transactions": 40257
+          },
+          {
+            "mode": "none",
+            "run": 3,
+            "tps": 1313.082222,
+            "latency_ms": 6.089,
+            "stddev_ms": 0.854,
+            "catchup_s": null,
+            "transactions": 39398
+          },
+          {
+            "mode": "none",
+            "run": 4,
+            "tps": 1312.711635,
+            "latency_ms": 6.091,
+            "stddev_ms": 0.977,
+            "catchup_s": null,
+            "transactions": 39386
+          },
+          {
+            "mode": "none",
+            "run": 5,
+            "tps": 1307.281991,
+            "latency_ms": 6.117,
+            "stddev_ms": 0.988,
+            "catchup_s": null,
+            "transactions": 39224
+          },
+          {
+            "mode": "none",
+            "run": 6,
+            "tps": 1184.082198,
+            "latency_ms": 6.753,
+            "stddev_ms": 1.542,
+            "catchup_s": null,
+            "transactions": 35536
+          },
+          {
+            "mode": "plain",
+            "run": 1,
+            "tps": 1227.430744,
+            "latency_ms": 6.515,
+            "stddev_ms": 1.91,
+            "catchup_s": 0.702,
+            "transactions": 36824
+          },
+          {
+            "mode": "plain",
+            "run": 2,
+            "tps": 1265.972302,
+            "latency_ms": 6.317,
+            "stddev_ms": 1.895,
+            "catchup_s": 0.622,
+            "transactions": 37984
+          },
+          {
+            "mode": "plain",
+            "run": 3,
+            "tps": 1242.871943,
+            "latency_ms": 6.432,
+            "stddev_ms": 1.596,
+            "catchup_s": 0.553,
+            "transactions": 37290
+          },
+          {
+            "mode": "plain",
+            "run": 4,
+            "tps": 1340.78394,
+            "latency_ms": 5.964,
+            "stddev_ms": 1.005,
+            "catchup_s": 0.682,
+            "transactions": 40226
+          },
+          {
+            "mode": "plain",
+            "run": 5,
+            "tps": 1359.07193,
+            "latency_ms": 5.884,
+            "stddev_ms": 0.916,
+            "catchup_s": 0.693,
+            "transactions": 40776
+          },
+          {
+            "mode": "plain",
+            "run": 6,
+            "tps": 1321.377518,
+            "latency_ms": 6.052,
+            "stddev_ms": 0.948,
+            "catchup_s": 0.686,
+            "transactions": 39644
+          },
+          {
+            "mode": "pgduet",
+            "run": 1,
+            "tps": 1242.910829,
+            "latency_ms": 6.434,
+            "stddev_ms": 1.359,
+            "catchup_s": 0.542,
+            "transactions": 37293
+          },
+          {
+            "mode": "pgduet",
+            "run": 2,
+            "tps": 1150.479131,
+            "latency_ms": 6.951,
+            "stddev_ms": 2.334,
+            "catchup_s": 0.391,
+            "transactions": 34519
+          },
+          {
+            "mode": "pgduet",
+            "run": 3,
+            "tps": 1270.602971,
+            "latency_ms": 6.294,
+            "stddev_ms": 1.33,
+            "catchup_s": 0.691,
+            "transactions": 38123
+          },
+          {
+            "mode": "pgduet",
+            "run": 4,
+            "tps": 1274.635415,
+            "latency_ms": 6.275,
+            "stddev_ms": 1.33,
+            "catchup_s": 0.38,
+            "transactions": 38239
+          },
+          {
+            "mode": "pgduet",
+            "run": 5,
+            "tps": 1258.246452,
+            "latency_ms": 6.355,
+            "stddev_ms": 1.327,
+            "catchup_s": 0.538,
+            "transactions": 37752
+          },
+          {
+            "mode": "pgduet",
+            "run": 6,
+            "tps": 1191.360795,
+            "latency_ms": 6.711,
+            "stddev_ms": 1.858,
+            "catchup_s": 0.58,
+            "transactions": 35752
+          }
+        ],
+        "summary": {
+          "none": {
+            "tps": 1312.711635,
+            "latency_ms": 6.091,
+            "catchup_s": null,
+            "min_tps": 1184.082198,
+            "max_tps": 1341.699371,
+            "all_transactions": 233683
+          },
+          "plain": {
+            "tps": 1321.377518,
+            "latency_ms": 6.052,
+            "catchup_s": 0.682,
+            "min_tps": 1242.871943,
+            "max_tps": 1359.07193,
+            "all_transactions": 232744
+          },
+          "pgduet": {
+            "tps": 1258.246452,
+            "latency_ms": 6.355,
+            "catchup_s": 0.538,
+            "min_tps": 1150.479131,
+            "max_tps": 1274.635415,
+            "all_transactions": 221678
+          }
+        },
+        "tps_change_from_plain_pct": -4.78,
+        "final_pgduet_verify": {
+          "accounts": {
+            "rows": 1000000,
+            "hash": "576723000315244267643963"
+          },
+          "branches": {
+            "rows": 10,
+            "hash": "6825234436831945710"
+          },
+          "history": {
+            "rows": 221678,
+            "hash": "127633244156626685853540"
+          },
+          "tellers": {
+            "rows": 100,
+            "hash": "59938502470291666052"
+          }
+        }
+      },
+      {
+        "label": "Rocky Linux",
+        "os": "Rocky Linux 9.8",
+        "runtime": "rootless Podman 5.8.2",
+        "architecture": "amd64",
+        "hosts": 2,
+        "link": "WireGuard",
+        "image_id": "sha256:a026aff735540e5492c2ac4a782edd7dffa9b3b816dbda710d63b7a84f2c9b82",
+        "server_version": "16.16 (Debian 16.16-1.pgdg13+1)",
+        "tsv_sha256": "31f7a575689aad514595e73a81e14f0695e9c2c6a9a5352cd7a288a7fe7899a4",
+        "samples": [
+          {
+            "mode": "none",
+            "run": 1,
+            "tps": 1317.153094,
+            "latency_ms": 6.053,
+            "stddev_ms": 1.407,
+            "catchup_s": null,
+            "transactions": 39519
+          },
+          {
+            "mode": "none",
+            "run": 2,
+            "tps": 1355.062776,
+            "latency_ms": 5.89,
+            "stddev_ms": 1.099,
+            "catchup_s": null,
+            "transactions": 40657
+          },
+          {
+            "mode": "none",
+            "run": 3,
+            "tps": 1365.844501,
+            "latency_ms": 5.836,
+            "stddev_ms": 0.926,
+            "catchup_s": null,
+            "transactions": 40977
+          },
+          {
+            "mode": "none",
+            "run": 4,
+            "tps": 1370.495325,
+            "latency_ms": 5.815,
+            "stddev_ms": 0.746,
+            "catchup_s": null,
+            "transactions": 41116
+          },
+          {
+            "mode": "none",
+            "run": 5,
+            "tps": 1364.07942,
+            "latency_ms": 5.843,
+            "stddev_ms": 0.87,
+            "catchup_s": null,
+            "transactions": 40927
+          },
+          {
+            "mode": "none",
+            "run": 6,
+            "tps": 1318.981086,
+            "latency_ms": 6.049,
+            "stddev_ms": 3.982,
+            "catchup_s": null,
+            "transactions": 39575
+          },
+          {
+            "mode": "plain",
+            "run": 1,
+            "tps": 1403.703472,
+            "latency_ms": 5.677,
+            "stddev_ms": 0.717,
+            "catchup_s": 0.626,
+            "transactions": 42114
+          },
+          {
+            "mode": "plain",
+            "run": 2,
+            "tps": 1394.036898,
+            "latency_ms": 5.718,
+            "stddev_ms": 0.975,
+            "catchup_s": 0.647,
+            "transactions": 41826
+          },
+          {
+            "mode": "plain",
+            "run": 3,
+            "tps": 1397.816029,
+            "latency_ms": 5.696,
+            "stddev_ms": 0.706,
+            "catchup_s": 0.636,
+            "transactions": 41939
+          },
+          {
+            "mode": "plain",
+            "run": 4,
+            "tps": 1396.423342,
+            "latency_ms": 5.705,
+            "stddev_ms": 0.467,
+            "catchup_s": 0.63,
+            "transactions": 41896
+          },
+          {
+            "mode": "plain",
+            "run": 5,
+            "tps": 1373.127349,
+            "latency_ms": 5.798,
+            "stddev_ms": 0.707,
+            "catchup_s": 0.641,
+            "transactions": 41195
+          },
+          {
+            "mode": "plain",
+            "run": 6,
+            "tps": 1360.657049,
+            "latency_ms": 5.854,
+            "stddev_ms": 0.782,
+            "catchup_s": 0.638,
+            "transactions": 40821
+          },
+          {
+            "mode": "pgduet",
+            "run": 1,
+            "tps": 1239.007338,
+            "latency_ms": 6.453,
+            "stddev_ms": 1.272,
+            "catchup_s": 0.639,
+            "transactions": 37177
+          },
+          {
+            "mode": "pgduet",
+            "run": 2,
+            "tps": 1218.837551,
+            "latency_ms": 6.543,
+            "stddev_ms": 2.825,
+            "catchup_s": 0.27,
+            "transactions": 36569
+          },
+          {
+            "mode": "pgduet",
+            "run": 3,
+            "tps": 1233.44839,
+            "latency_ms": 6.469,
+            "stddev_ms": 1.937,
+            "catchup_s": 0.259,
+            "transactions": 37006
+          },
+          {
+            "mode": "pgduet",
+            "run": 4,
+            "tps": 1261.494418,
+            "latency_ms": 6.329,
+            "stddev_ms": 1.518,
+            "catchup_s": 0.642,
+            "transactions": 37851
+          },
+          {
+            "mode": "pgduet",
+            "run": 5,
+            "tps": 1247.108159,
+            "latency_ms": 6.388,
+            "stddev_ms": 1.74,
+            "catchup_s": 0.634,
+            "transactions": 37418
+          },
+          {
+            "mode": "pgduet",
+            "run": 6,
+            "tps": 1288.292776,
+            "latency_ms": 6.197,
+            "stddev_ms": 1.332,
+            "catchup_s": 0.639,
+            "transactions": 38648
+          }
+        ],
+        "summary": {
+          "none": {
+            "tps": 1364.07942,
+            "latency_ms": 5.843,
+            "catchup_s": null,
+            "min_tps": 1318.981086,
+            "max_tps": 1370.495325,
+            "all_transactions": 242771
+          },
+          "plain": {
+            "tps": 1394.036898,
+            "latency_ms": 5.718,
+            "catchup_s": 0.638,
+            "min_tps": 1360.657049,
+            "max_tps": 1397.816029,
+            "all_transactions": 249791
+          },
+          "pgduet": {
+            "tps": 1247.108159,
+            "latency_ms": 6.388,
+            "catchup_s": 0.634,
+            "min_tps": 1218.837551,
+            "max_tps": 1288.292776,
+            "all_transactions": 224669
+          }
+        },
+        "tps_change_from_plain_pct": -10.54,
+        "final_pgduet_verify": {
+          "accounts": {
+            "rows": 1000000,
+            "hash": "576553304876679114008883"
+          },
+          "branches": {
+            "rows": 10,
+            "hash": "6825234436831945710"
+          },
+          "history": {
+            "rows": 224669,
+            "hash": "129529609579012834495271"
+          },
+          "tellers": {
+            "rows": 100,
+            "hash": "59938502470291666052"
+          }
+        },
+        "selinux": "enforcing",
+        "started": "2026-12-15T02:52:31+00:00",
+        "ended": "2026-12-15T03:02:27+00:00"
+      }
+    ],
+    "order": [
+      "none",
+      "plain",
+      "pgduet"
+    ]
+  },
+  "updated_triggers": {
+    "source_sha256": {
+      "bin/pgduet": "9c2bcece931b0d332aa6beb3ef38584197085403ec5f42b010960599bff855e4",
+      "sql/pgduet.sql": "3b6cce44e6f9995267c664744eb3b2cac8e12b7d24837efc720bc7d8933a1669",
+      "test/bench.sh": "8671c977db91ee1c9830a486dece583043bdc5f7b39578262926c170520d7f64",
+      "test/bench-report.sh": "5afdeae60dd4a6eb152daa1a7cfd9b7c9ba0b98c7947862c799109b011c69843",
+      "test/lib.sh": "bfbd15958117af3e76c75f95b11b1fe50de109c87ba3a78bbf60783e939d82d3"
+    },
+    "hosts": [
+      {
+        "label": "macOS",
+        "os": "macOS 26.5.2",
+        "runtime": "Docker Desktop Engine 29.7.2",
+        "architecture": "arm64",
+        "hosts": 1,
+        "link": "Docker bridge",
+        "image_id": "sha256:3950ad7c3148ca2175ef1b6c36c9efbf78957ae8fbe8b3a5d7c35af50500382f",
+        "server_version": "16.16 (Debian 16.16-1.pgdg13+1)",
+        "tsv_sha256": "bc5370e1ca75de716399a0f1108138c777bbb0e74d190cddbbd38b15e16485e9",
+        "samples": [
+          {
+            "mode": "none",
+            "run": 1,
+            "tps": 9441.857834,
+            "latency_ms": 0.843,
+            "stddev_ms": 0.428,
+            "catchup_s": null,
+            "transactions": 283268
+          },
+          {
+            "mode": "none",
+            "run": 2,
+            "tps": 9409.425224,
+            "latency_ms": 0.846,
+            "stddev_ms": 0.406,
+            "catchup_s": null,
+            "transactions": 282298
+          },
+          {
+            "mode": "none",
+            "run": 3,
+            "tps": 9468.512276,
+            "latency_ms": 0.841,
+            "stddev_ms": 0.374,
+            "catchup_s": null,
+            "transactions": 284032
+          },
+          {
+            "mode": "none",
+            "run": 4,
+            "tps": 8860.516095,
+            "latency_ms": 0.899,
+            "stddev_ms": 0.728,
+            "catchup_s": null,
+            "transactions": 265790
+          },
+          {
+            "mode": "none",
+            "run": 5,
+            "tps": 9389.661971,
+            "latency_ms": 0.848,
+            "stddev_ms": 0.438,
+            "catchup_s": null,
+            "transactions": 281664
+          },
+          {
+            "mode": "none",
+            "run": 6,
+            "tps": 9340.261957,
+            "latency_ms": 0.853,
+            "stddev_ms": 0.475,
+            "catchup_s": null,
+            "transactions": 280206
+          },
+          {
+            "mode": "plain",
+            "run": 1,
+            "tps": 8937.676022,
+            "latency_ms": 0.892,
+            "stddev_ms": 0.617,
+            "catchup_s": 0.604,
+            "transactions": 268144
+          },
+          {
+            "mode": "plain",
+            "run": 2,
+            "tps": 8565.862302,
+            "latency_ms": 0.931,
+            "stddev_ms": 1.269,
+            "catchup_s": 0.642,
+            "transactions": 256981
+          },
+          {
+            "mode": "plain",
+            "run": 3,
+            "tps": 8960.634527,
+            "latency_ms": 0.89,
+            "stddev_ms": 0.55,
+            "catchup_s": 0.608,
+            "transactions": 268824
+          },
+          {
+            "mode": "plain",
+            "run": 4,
+            "tps": 8756.217002,
+            "latency_ms": 0.91,
+            "stddev_ms": 0.742,
+            "catchup_s": 0.613,
+            "transactions": 262697
+          },
+          {
+            "mode": "plain",
+            "run": 5,
+            "tps": 9008.049562,
+            "latency_ms": 0.885,
+            "stddev_ms": 0.568,
+            "catchup_s": 0.623,
+            "transactions": 270245
+          },
+          {
+            "mode": "plain",
+            "run": 6,
+            "tps": 8945.033859,
+            "latency_ms": 0.891,
+            "stddev_ms": 0.544,
+            "catchup_s": 0.605,
+            "transactions": 268357
+          },
+          {
+            "mode": "pgduet",
+            "run": 1,
+            "tps": 7687.368759,
+            "latency_ms": 1.038,
+            "stddev_ms": 0.763,
+            "catchup_s": 0.614,
+            "transactions": 230623
+          },
+          {
+            "mode": "pgduet",
+            "run": 2,
+            "tps": 7313.592912,
+            "latency_ms": 1.091,
+            "stddev_ms": 1.076,
+            "catchup_s": 0.632,
+            "transactions": 219412
+          },
+          {
+            "mode": "pgduet",
+            "run": 3,
+            "tps": 7678.292686,
+            "latency_ms": 1.039,
+            "stddev_ms": 0.768,
+            "catchup_s": 0.625,
+            "transactions": 230355
+          },
+          {
+            "mode": "pgduet",
+            "run": 4,
+            "tps": 7610.574053,
+            "latency_ms": 1.048,
+            "stddev_ms": 0.929,
+            "catchup_s": 0.606,
+            "transactions": 228287
+          },
+          {
+            "mode": "pgduet",
+            "run": 5,
+            "tps": 7435.698265,
+            "latency_ms": 1.073,
+            "stddev_ms": 0.962,
+            "catchup_s": 0.63,
+            "transactions": 223071
+          },
+          {
+            "mode": "pgduet",
+            "run": 6,
+            "tps": 7509.861936,
+            "latency_ms": 1.062,
+            "stddev_ms": 1.013,
+            "catchup_s": 0.613,
+            "transactions": 225284
+          }
+        ],
+        "summary": {
+          "none": {
+            "tps": 9389.661971,
+            "latency_ms": 0.848,
+            "catchup_s": null,
+            "min_tps": 8860.516095,
+            "max_tps": 9468.512276,
+            "all_transactions": 1677258
+          },
+          "plain": {
+            "tps": 8945.033859,
+            "latency_ms": 0.891,
+            "catchup_s": 0.613,
+            "min_tps": 8565.862302,
+            "max_tps": 9008.049562,
+            "all_transactions": 1595248
+          },
+          "pgduet": {
+            "tps": 7509.861936,
+            "latency_ms": 1.062,
+            "catchup_s": 0.625,
+            "min_tps": 7313.592912,
+            "max_tps": 7678.292686,
+            "all_transactions": 1357032
+          }
+        },
+        "tps_change_from_plain_pct": -16.04,
+        "final_pgduet_verify": {
+          "accounts": {
+            "rows": 1000000,
+            "hash": "576115065690200799309411"
+          },
+          "branches": {
+            "rows": 10,
+            "hash": "6825234436831945710"
+          },
+          "history": {
+            "rows": 1357032,
+            "hash": "781776848131911356614037"
+          },
+          "tellers": {
+            "rows": 100,
+            "hash": "59938502470291666052"
+          }
+        }
+      },
+      {
+        "label": "Ubuntu",
+        "os": "Ubuntu 24.04.5",
+        "runtime": "Docker Engine 29.1.3",
+        "architecture": "amd64",
+        "hosts": 1,
+        "link": "Docker bridge",
+        "image_id": "sha256:3950ad7c3148ca2175ef1b6c36c9efbf78957ae8fbe8b3a5d7c35af50500382f",
+        "server_version": "16.16 (Debian 16.16-1.pgdg13+1)",
+        "tsv_sha256": "837ef4d4494ecbbdde0e7c049db8d6d9ce24928fe20f7a527b17e8d11161cc10",
+        "samples": [
+          {
+            "mode": "none",
+            "run": 1,
+            "tps": 1356.214739,
+            "latency_ms": 5.896,
+            "stddev_ms": 1.206,
+            "catchup_s": null,
+            "transactions": 40689
+          },
+          {
+            "mode": "none",
+            "run": 2,
+            "tps": 1388.972814,
+            "latency_ms": 5.757,
+            "stddev_ms": 0.753,
+            "catchup_s": null,
+            "transactions": 41674
+          },
+          {
+            "mode": "none",
+            "run": 3,
+            "tps": 1373.614836,
+            "latency_ms": 5.821,
+            "stddev_ms": 0.58,
+            "catchup_s": null,
+            "transactions": 41212
+          },
+          {
+            "mode": "none",
+            "run": 4,
+            "tps": 1369.437174,
+            "latency_ms": 5.839,
+            "stddev_ms": 0.738,
+            "catchup_s": null,
+            "transactions": 41088
+          },
+          {
+            "mode": "none",
+            "run": 5,
+            "tps": 1369.428119,
+            "latency_ms": 5.84,
+            "stddev_ms": 0.712,
+            "catchup_s": null,
+            "transactions": 41082
+          },
+          {
+            "mode": "none",
+            "run": 6,
+            "tps": 1363.275265,
+            "latency_ms": 5.866,
+            "stddev_ms": 0.721,
+            "catchup_s": null,
+            "transactions": 40906
+          },
+          {
+            "mode": "plain",
+            "run": 1,
+            "tps": 1321.606193,
+            "latency_ms": 6.051,
+            "stddev_ms": 1.335,
+            "catchup_s": 0.56,
+            "transactions": 39655
+          },
+          {
+            "mode": "plain",
+            "run": 2,
+            "tps": 1312.280798,
+            "latency_ms": 6.093,
+            "stddev_ms": 1.508,
+            "catchup_s": 0.546,
+            "transactions": 39370
+          },
+          {
+            "mode": "plain",
+            "run": 3,
+            "tps": 1220.257637,
+            "latency_ms": 6.553,
+            "stddev_ms": 1.594,
+            "catchup_s": 0.69,
+            "transactions": 36610
+          },
+          {
+            "mode": "plain",
+            "run": 4,
+            "tps": 1237.242118,
+            "latency_ms": 6.463,
+            "stddev_ms": 1.574,
+            "catchup_s": 0.546,
+            "transactions": 37121
+          },
+          {
+            "mode": "plain",
+            "run": 5,
+            "tps": 1309.753591,
+            "latency_ms": 6.106,
+            "stddev_ms": 1.265,
+            "catchup_s": 0.686,
+            "transactions": 39296
+          },
+          {
+            "mode": "plain",
+            "run": 6,
+            "tps": 1249.507646,
+            "latency_ms": 6.4,
+            "stddev_ms": 1.622,
+            "catchup_s": 0.687,
+            "transactions": 37490
+          },
+          {
+            "mode": "pgduet",
+            "run": 1,
+            "tps": 1325.17577,
+            "latency_ms": 6.034,
+            "stddev_ms": 0.876,
+            "catchup_s": 0.541,
+            "transactions": 39760
+          },
+          {
+            "mode": "pgduet",
+            "run": 2,
+            "tps": 1306.056624,
+            "latency_ms": 6.122,
+            "stddev_ms": 1.019,
+            "catchup_s": 0.367,
+            "transactions": 39184
+          },
+          {
+            "mode": "pgduet",
+            "run": 3,
+            "tps": 1334.548128,
+            "latency_ms": 5.992,
+            "stddev_ms": 0.814,
+            "catchup_s": 0.701,
+            "transactions": 40041
+          },
+          {
+            "mode": "pgduet",
+            "run": 4,
+            "tps": 1339.645714,
+            "latency_ms": 5.968,
+            "stddev_ms": 1.11,
+            "catchup_s": 0.689,
+            "transactions": 40196
+          },
+          {
+            "mode": "pgduet",
+            "run": 5,
+            "tps": 1339.196487,
+            "latency_ms": 5.971,
+            "stddev_ms": 0.91,
+            "catchup_s": 0.548,
+            "transactions": 40182
+          },
+          {
+            "mode": "pgduet",
+            "run": 6,
+            "tps": 1316.80526,
+            "latency_ms": 6.072,
+            "stddev_ms": 1.974,
+            "catchup_s": 0.686,
+            "transactions": 39506
+          }
+        ],
+        "summary": {
+          "none": {
+            "tps": 1369.437174,
+            "latency_ms": 5.839,
+            "catchup_s": null,
+            "min_tps": 1363.275265,
+            "max_tps": 1388.972814,
+            "all_transactions": 246651
+          },
+          "plain": {
+            "tps": 1249.507646,
+            "latency_ms": 6.4,
+            "catchup_s": 0.686,
+            "min_tps": 1220.257637,
+            "max_tps": 1312.280798,
+            "all_transactions": 229542
+          },
+          "pgduet": {
+            "tps": 1334.548128,
+            "latency_ms": 5.992,
+            "catchup_s": 0.686,
+            "min_tps": 1306.056624,
+            "max_tps": 1339.645714,
+            "all_transactions": 238869
+          }
+        },
+        "tps_change_from_plain_pct": 6.81,
+        "final_pgduet_verify": {
+          "accounts": {
+            "rows": 1000000,
+            "hash": "577035296726494038198421"
+          },
+          "branches": {
+            "rows": 10,
+            "hash": "6825234436831945710"
+          },
+          "history": {
+            "rows": 238869,
+            "hash": "137916265519399792374542"
+          },
+          "tellers": {
+            "rows": 100,
+            "hash": "59938502470291666052"
+          }
+        }
+      },
+      {
+        "label": "Rocky Linux",
+        "os": "Rocky Linux 9.8",
+        "runtime": "rootless Podman 5.8.2",
+        "architecture": "amd64",
+        "hosts": 2,
+        "link": "WireGuard",
+        "image_id": "sha256:a026aff735540e5492c2ac4a782edd7dffa9b3b816dbda710d63b7a84f2c9b82",
+        "server_version": "16.16 (Debian 16.16-1.pgdg13+1)",
+        "tsv_sha256": "a3e77223abbe8a5e1c0110da26d978d0a654b087912910e286ac53b85a267b50",
+        "samples": [
+          {
+            "mode": "none",
+            "run": 1,
+            "tps": 1231.50727,
+            "latency_ms": 6.476,
+            "stddev_ms": 1.779,
+            "catchup_s": null,
+            "transactions": 36952
+          },
+          {
+            "mode": "none",
+            "run": 2,
+            "tps": 1322.107849,
+            "latency_ms": 6.023,
+            "stddev_ms": 1.29,
+            "catchup_s": null,
+            "transactions": 39666
+          },
+          {
+            "mode": "none",
+            "run": 3,
+            "tps": 1243.219435,
+            "latency_ms": 6.403,
+            "stddev_ms": 1.601,
+            "catchup_s": null,
+            "transactions": 37307
+          },
+          {
+            "mode": "none",
+            "run": 4,
+            "tps": 1049.083237,
+            "latency_ms": 7.597,
+            "stddev_ms": 2.418,
+            "catchup_s": null,
+            "transactions": 31476
+          },
+          {
+            "mode": "none",
+            "run": 5,
+            "tps": 880.794726,
+            "latency_ms": 9.06,
+            "stddev_ms": 2.616,
+            "catchup_s": null,
+            "transactions": 26428
+          },
+          {
+            "mode": "none",
+            "run": 6,
+            "tps": 1083.10022,
+            "latency_ms": 7.36,
+            "stddev_ms": 4.202,
+            "catchup_s": null,
+            "transactions": 32497
+          },
+          {
+            "mode": "plain",
+            "run": 1,
+            "tps": 1213.908561,
+            "latency_ms": 6.559,
+            "stddev_ms": 1.84,
+            "catchup_s": 0.64,
+            "transactions": 36419
+          },
+          {
+            "mode": "plain",
+            "run": 2,
+            "tps": 1184.737567,
+            "latency_ms": 6.725,
+            "stddev_ms": 2.002,
+            "catchup_s": 0.628,
+            "transactions": 35545
+          },
+          {
+            "mode": "plain",
+            "run": 3,
+            "tps": 1174.048097,
+            "latency_ms": 6.784,
+            "stddev_ms": 1.517,
+            "catchup_s": 0.636,
+            "transactions": 35224
+          },
+          {
+            "mode": "plain",
+            "run": 4,
+            "tps": 1002.633584,
+            "latency_ms": 7.951,
+            "stddev_ms": 1.867,
+            "catchup_s": 0.626,
+            "transactions": 30083
+          },
+          {
+            "mode": "plain",
+            "run": 5,
+            "tps": 924.997582,
+            "latency_ms": 8.623,
+            "stddev_ms": 1.363,
+            "catchup_s": 0.628,
+            "transactions": 27757
+          },
+          {
+            "mode": "plain",
+            "run": 6,
+            "tps": 1117.619596,
+            "latency_ms": 7.131,
+            "stddev_ms": 1.883,
+            "catchup_s": 0.632,
+            "transactions": 33528
+          },
+          {
+            "mode": "pgduet",
+            "run": 1,
+            "tps": 849.187624,
+            "latency_ms": 9.398,
+            "stddev_ms": 2.741,
+            "catchup_s": 0.624,
+            "transactions": 25479
+          },
+          {
+            "mode": "pgduet",
+            "run": 2,
+            "tps": 1132.260913,
+            "latency_ms": 7.049,
+            "stddev_ms": 2.249,
+            "catchup_s": 0.503,
+            "transactions": 33971
+          },
+          {
+            "mode": "pgduet",
+            "run": 3,
+            "tps": 1156.481226,
+            "latency_ms": 6.898,
+            "stddev_ms": 1.984,
+            "catchup_s": 0.268,
+            "transactions": 34695
+          },
+          {
+            "mode": "pgduet",
+            "run": 4,
+            "tps": 1105.914371,
+            "latency_ms": 7.212,
+            "stddev_ms": 2.107,
+            "catchup_s": 0.626,
+            "transactions": 33185
+          },
+          {
+            "mode": "pgduet",
+            "run": 5,
+            "tps": 1250.838439,
+            "latency_ms": 6.377,
+            "stddev_ms": 1.549,
+            "catchup_s": 0.629,
+            "transactions": 37526
+          },
+          {
+            "mode": "pgduet",
+            "run": 6,
+            "tps": 1005.197944,
+            "latency_ms": 7.935,
+            "stddev_ms": 2.211,
+            "catchup_s": 0.632,
+            "transactions": 30164
+          }
+        ],
+        "summary": {
+          "none": {
+            "tps": 1083.10022,
+            "latency_ms": 7.36,
+            "catchup_s": null,
+            "min_tps": 880.794726,
+            "max_tps": 1322.107849,
+            "all_transactions": 204326
+          },
+          "plain": {
+            "tps": 1117.619596,
+            "latency_ms": 7.131,
+            "catchup_s": 0.628,
+            "min_tps": 924.997582,
+            "max_tps": 1184.737567,
+            "all_transactions": 198556
+          },
+          "pgduet": {
+            "tps": 1132.260913,
+            "latency_ms": 7.049,
+            "catchup_s": 0.626,
+            "min_tps": 1005.197944,
+            "max_tps": 1250.838439,
+            "all_transactions": 195020
+          }
+        },
+        "tps_change_from_plain_pct": 1.31,
+        "final_pgduet_verify": {
+          "accounts": {
+            "rows": 1000000,
+            "hash": "576776744663960913375961"
+          },
+          "branches": {
+            "rows": 10,
+            "hash": "6825234436831945710"
+          },
+          "history": {
+            "rows": 195020,
+            "hash": "112489479584810139529748"
+          },
+          "tellers": {
+            "rows": 100,
+            "hash": "59938502470291666052"
+          }
+        },
+        "selinux": "enforcing",
+        "started": "2026-12-15T03:36:22+00:00",
+        "ended": "2026-12-15T03:46:56+00:00"
+      }
+    ],
+    "order": [
+      "none",
+      "plain",
+      "pgduet"
+    ]
+  }
+}
