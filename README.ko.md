@@ -1,15 +1,34 @@
 # pgduet
 
-[![CI](https://github.com/fjvbn2003/pgduet/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/fjvbn2003/pgduet/actions/workflows/ci.yml)
+[English](README.md) · [빠른 시작](#빠른-시작) · [모니터링과 복구](docs/operations.ko.md) · [Wiki](https://github.com/fjvbn2003/pgduet/wiki) · [기여 안내](CONTRIBUTING.ko.md) · [보안 제보](SECURITY.md) · [![CI](https://github.com/fjvbn2003/pgduet/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/fjvbn2003/pgduet/actions/workflows/ci.yml)
 
-[English](README.md) · [빠른 시작](#빠른-시작) · [모니터링과 복구](docs/operations.ko.md) · [통신 단절 실험](https://github.com/fjvbn2003/duet-lab/blob/main/README.ko.md) · [두 VM 시험 결과](test/results/operations.md) · [두 VM에서 앱 쓰기 권한 전환](test/results/application-writer.md#한국어)
+**PostgreSQL 두 곳을 양방향으로 복제하고 연결이 돌아오면 행 단위로 충돌을 처리합니다.**
+연결이 끊긴 동안에도 양쪽에서 쓸 수 있습니다. PostgreSQL 16 이상에서 Bash와 SQL로 동작합니다.
 
-[데모 열기](https://fjvbn2003.github.io/duet-lab/?engine=postgres&lang=ko) · [백업 복원 실험](https://fjvbn2003.github.io/duet-lab/recovery.html?engine=postgres&lang=ko) · [12개 도구 비교](https://fjvbn2003.github.io/duet-lab/tools.html?tool=pgduet&lang=ko) · [기여 안내](CONTRIBUTING.ko.md) · [브랜치 전략](BRANCHING.md#한국어)
+[A에 `v2`를 커밋했는데 B에서 `v1`이 읽힌 이유](https://fjvbn2003.github.io/duet-lab/cases/ko/pgduet.html). 기본 구성에서는 양쪽 변경이 같은 행에서 충돌하면 하나만 남습니다. 한 곳에서만 쓴다면 요청을 보내기 전에 [양쪽 앱 권한](docs/operations.ko.md#애플리케이션-쓰기-노드-한-곳만-허용)을 확인하세요. [설치 없이 재생](https://fjvbn2003.github.io/duet-lab/?engine=postgres&lang=ko).
 
-**회선이 끊겨도 두 사업장의 PostgreSQL에서 계속 쓰기를 받습니다.** pgduet은
-양방향 논리 복제를 설정하고, 충돌을 행 단위로 해결하며, 반영되지 않은 행을
-검토할 수 있도록 기록합니다. PostgreSQL 16 이상에서 Bash와 SQL로 동작합니다.
-별도 확장이나 상주 프로세스가 필요 없습니다.
+## B는 언제 A보다 뒤처졌나요?
+
+`main`에서 **Code → Download ZIP**을 선택하고 압축을 푼 `pgduet-main` 폴더에서 실행하세요. Git으로 받았다면 저장소 최상위 폴더를 사용하세요.
+
+[별도 시험](test/results/two-guest.json)에서 두 VM 사이의 연결을 끊고 A에 `v2`를 썼습니다. Python 3.9 이상으로 양쪽에서 PostgreSQL 행 하나를 읽은 기록을 재생합니다. 서버 접속이나 설정 변경은 없습니다.
+
+```sh
+python3 -I -B test/replay.py --lang ko
+```
+
+예상 출력
+
+```text
+pgduet  기록 재생
+연결  A=v1  B=v1  검사 통과
+단절  A=v2  B=v1  b_unavailable
+재연결  A=v2  B=v2  검사 통과
+```
+
+B에서 변경 전 값이 읽혔습니다. 쓰기 경로를 바꾸기 전에 영향을 받은 행을 대조하고 애플리케이션이 어느 쪽에 쓸 수 있는지 확인하세요. 마지막 줄에서 일치를 확인한 범위는 표본 한 건입니다.
+
+## 배포 전 확인 사항
 
 > **먼저 읽어 주십시오.** 두 노드에서 과반수를 채우려면 둘 다 필요합니다. pgduet은 과반수의 응답을 기다리지 않습니다. 기본 설정에서는 연결이 끊겨도 양쪽이 계속 쓰기를 받습니다. 그 사이에 양쪽이 **같은 행**을 고치면, 다시 연결되었을 때 한쪽의 변경만 남고 다른 쪽의 변경은 버려집니다. 버려진 쓰기는 행 전체와 함께 `pgduet.conflict_log` 에 남지만, 그것을 다시 합쳐 주는 기능은 없습니다. 이것을 받아들일 수 없는 자료라면 pgduet 를 쓰지 마십시오.
 
@@ -37,6 +56,8 @@
 - 두 노드의 시계를 NTP 로 맞춰 둘 수 없는 환경에도 맞지 않습니다.
 
 ## 빠른 시작
+
+처음에는 실제 계정과 데이터가 없는 시험용 노드 두 대를 사용하세요. [설치와 롤백](https://github.com/fjvbn2003/duet-lab/blob/main/docs/deployment.ko.md)에서 검증한 클라이언트를 준비하는 방법을 확인하세요. 도구를 이전 버전으로 돌려도 엔진 데이터는 복원되지 않습니다.
 
 두 노드 모두 PostgreSQL 16 이상이어야 하고([지원 버전](#postgresql-버전)) `wal_level = logical` 이어야 합니다. 설치에는 슈퍼유저가 필요하고, 각 노드는 상대 노드에 접속할 수 있어야 합니다. 명령줄 도구를 실행하는 곳에는 `psql` 이 있어야 하며, `--copy-schema` 를 쓰려면 `pg_dump` 도 있어야 합니다.
 
@@ -321,13 +342,10 @@ pgduet 은 데이터베이스 슈퍼유저 없이, 그리고 호스트와 컨테
 
 ## 관련 프로젝트
 
-듀엣 시리즈는 Podman 이나 Docker 만 있는 온프레미스 서버 두 대를 위한 도구 모음이고,
-서비스마다 작은 도구가 하나씩 있습니다. 세 번째 노드, 공유 스토리지, Kubernetes 가 필요
-없으며, 자동으로 절체되는 것은 없습니다.
+서비스 노드는 두 대입니다. 자동 승격은 없습니다. 쓰기 역할을 바꿀 때는 기존 쓰기 경로가 차단됐는지 먼저 확인하세요.
 
-| 도구 | 서비스 | 두 노드의 동작 방식 |
-|:---|:---|:---|
-| **pgduet** (이 저장소) | PostgreSQL 16 | 두 노드가 모두 쓰기를 받고, 논리 복제로 서로를 따라갑니다 |
-| [mariaduet](https://github.com/fjvbn2003/mariaduet) | MariaDB 11.8 | 두 노드가 모두 쓰기를 받고, GTID 복제로 서로를 따라갑니다 |
-| [weedduet](https://github.com/fjvbn2003/weedduet) | SeaweedFS 3.85 | 독립된 클러스터 둘을 `filer.sync` 로 잇습니다 |
-| [valkeyduet](https://github.com/fjvbn2003/valkeyduet) | Valkey 9.2 | primary 하나와 replica 하나를 두고, 전환·승격·재합류를 손으로 합니다 |
+[두 VM 시험 결과](test/results/operations.md) · [두 VM에서 앱 쓰기 권한 전환](test/results/application-writer.md#한국어)
+
+[백업 복원 실험](https://fjvbn2003.github.io/duet-lab/recovery.html?engine=postgres&lang=ko) · [기존 방식과 비교](https://fjvbn2003.github.io/duet-lab/compare.html?tool=pgduet&lang=ko) · [도구 안내](https://fjvbn2003.github.io/duet-lab/tools.html?tool=pgduet&lang=ko) · [복구 사례 12개](https://fjvbn2003.github.io/duet-lab/cases/ko/)
+
+[문제 제보와 시험 결과 공유](https://github.com/fjvbn2003/pgduet/issues/new/choose) · [브랜치 전략](BRANCHING.md#한국어) · [비공개 보안 제보](SECURITY.md)

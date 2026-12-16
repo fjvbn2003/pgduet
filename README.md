@@ -1,15 +1,35 @@
 # pgduet
 
-[![CI](https://github.com/fjvbn2003/pgduet/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/fjvbn2003/pgduet/actions/workflows/ci.yml)
+[한국어](README.ko.md) · [Quick start](#quick-start) · [Monitoring and recovery](docs/operations.md) · [Wiki](https://github.com/fjvbn2003/pgduet/wiki) · [Contribute](CONTRIBUTING.md) · [Security](SECURITY.md) · [![CI](https://github.com/fjvbn2003/pgduet/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/fjvbn2003/pgduet/actions/workflows/ci.yml)
 
-[한국어](README.ko.md) · [Quick start](#quick-start) · [Monitoring and recovery](docs/operations.md) · [Network partition lab](https://github.com/fjvbn2003/duet-lab) · [Two-VM trial](test/results/operations.md) · [Application writer handoff](test/results/application-writer.md)
+**Compare two PostgreSQL sites and resolve row conflicts after an outage.**
+pgduet sets up bidirectional logical replication. Both sites can accept writes
+while disconnected. It runs on PostgreSQL 16+ with Bash and SQL.
 
-[Replay the outage](https://fjvbn2003.github.io/duet-lab/?engine=postgres) · [Restore drill](https://fjvbn2003.github.io/duet-lab/recovery.html?engine=postgres) · [Compare 12 tools](https://fjvbn2003.github.io/duet-lab/tools.html?tool=pgduet) · [Contribute](CONTRIBUTING.md) · [Branches](BRANCHING.md)
+[A committed `v2` while B still returned `v1`](https://fjvbn2003.github.io/duet-lab/cases/pgduet.html). Default writers can overwrite each other’s work on the same row. For one application writer, [check both roles](docs/operations.md#one-application-writer) before routing writes. [Replay the outage](https://fjvbn2003.github.io/duet-lab/?engine=postgres).
 
-**Keep two PostgreSQL sites writable through a network outage.** pgduet
-sets up bidirectional logical replication, resolves competing changes a row
-at a time, and keeps the losing rows for review. It runs on PostgreSQL 16+
-with Bash and SQL, without an extension or a separate daemon.
+## When did B fall behind A?
+
+On `main`, choose **Code → Download ZIP**. Open the extracted `pgduet-main` directory or the root of your clone.
+
+In a [separate trial](test/results/two-guest.json), we cut the link between two VMs and wrote `v2` to A. Use Python 3.9+ to replay both reads of one PostgreSQL row at each step. This example never contacts a server or changes settings.
+
+```sh
+python3 -I -B test/replay.py
+```
+
+Expected output
+
+```text
+pgduet  recorded trial
+connected  A=v1  B=v1  check passed
+partitioned  A=v2  B=v1  b_unavailable
+reconnected  A=v2  B=v2  check passed
+```
+
+B returned the previous row. Before routing writes, compare the affected rows and confirm which site the application can write to. The last line confirms that one sample matched.
+
+## Before you deploy
 
 > **Read this first.** A majority of two requires both nodes. pgduet does
 > not wait for that majority. By default, both sites accept writes even when
@@ -62,6 +82,9 @@ Rocky Linux 9 VMs on separate machines ([benchmarks](docs/benchmarks.md),
 - When you cannot keep the nodes' clocks in sync with NTP.
 
 ## Quick start
+
+Use two disposable nodes with synthetic data and dedicated test credentials.
+[Install and roll back](https://github.com/fjvbn2003/duet-lab/blob/main/docs/deployment.md) covers the verified client bundle. Rolling the client back does not undo database changes.
 
 Requirements: PostgreSQL 16 or later on both nodes
 ([which versions](#postgresql-versions)) with `wal_level = logical`,
@@ -478,13 +501,10 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Related
 
-The duet series: one small tool per service, for two on-prem servers that have only
-Podman or Docker. No third node, no shared storage, no Kubernetes, and nothing fails
-over by itself.
+Two service nodes. No automatic promotion. Check the old writer is isolated before changing who can write.
 
-| Tool | Service | How the two nodes work |
-|:---|:---|:---|
-| **pgduet** (this repository) | PostgreSQL 16 | Both nodes writable, two-way logical replication |
-| [mariaduet](https://github.com/fjvbn2003/mariaduet) | MariaDB 11.8 | Both nodes writable, two-way GTID replication |
-| [weedduet](https://github.com/fjvbn2003/weedduet) | SeaweedFS 3.85 | Two independent clusters joined by `filer.sync` |
-| [valkeyduet](https://github.com/fjvbn2003/valkeyduet) | Valkey 9.2 | One primary and one replica; switch, promote and rejoin by hand |
+[Two-VM trial](test/results/operations.md) · [Application writer handoff](test/results/application-writer.md)
+
+[Restore drill](https://fjvbn2003.github.io/duet-lab/recovery.html?engine=postgres) · [Compare alternatives](https://fjvbn2003.github.io/duet-lab/compare.html?tool=pgduet&lang=en) · [Tool guide](https://fjvbn2003.github.io/duet-lab/tools.html?tool=pgduet&lang=en) · [12 recovery cases](https://fjvbn2003.github.io/duet-lab/cases/)
+
+[Report a problem or share a trial](https://github.com/fjvbn2003/pgduet/issues/new/choose) · [Branches](BRANCHING.md) · [Security](SECURITY.md)

@@ -1,0 +1,47 @@
+name: First try / 첫 실습 후기
+description: Tell us about one useful or confusing step. 도움이 됐거나 막힌 한 단계만 알려주세요.
+title: "[First try] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This issue is **public**. Use demo data only. Keep logs, screenshots, hostnames, credentials and customer data private.
+        **공개 이슈**입니다. 예시 데이터만 사용하세요. 로그, 화면 캡처, 호스트 이름, 인증 정보와 고객 데이터는 올리지 마세요.
+
+        [Report a vulnerability privately / 취약점 비공개 신고](https://github.com/fjvbn2003/pgduet/security/advisories/new)
+
+        [pgduet example](https://fjvbn2003.github.io/duet-lab/cases/pgduet.html) · [한국어 예시](https://fjvbn2003.github.io/duet-lab/cases/ko/pgduet.html)
+  - type: dropdown
+    id: route
+    attributes:
+      label: What did you try? / 무엇을 해 보셨나요?
+      options:
+        - Browser example / 브라우저 예시
+        - Quick start from main / main의 빠른 시작
+        - Duet Lab prerelease / Duet Lab 사전 릴리스
+        - Two test hosts / 시험 호스트 두 대
+        - Wiki or guide / 위키 또는 안내서
+        - Other / 기타
+    validations:
+      required: true
+  - type: dropdown
+    id: outcome
+    attributes:
+      label: How far did you get? / 어디까지 진행했나요?
+      options:
+        - Finished without help / 혼자 완료
+        - Finished with help / 도움을 받아 완료
+        - Stopped for safety / 안전을 위해 중단
+        - Got stuck / 진행이 막힘
+        - Chose a different tool / 다른 도구 선택
+        - Still exploring / 살펴보는 중
+    validations:
+      required: true
+  - type: textarea
+    id: observation
+    attributes:
+      label: What helped or got in your way? / 무엇이 도움이 됐거나 어려웠나요?
+      description: One sentence in English or Korean is enough. 한글이나 영어로 한 문장만 써도 됩니다.
+      placeholder: "A returned v2 and B returned v1. / A는 v2, B는 v1을 반환했어요."
+    validations:
+      required: true

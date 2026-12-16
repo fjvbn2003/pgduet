@@ -23,6 +23,14 @@ translation or a brief account of a restore drill. Exercise a publication or mon
 test/offline.sh
 ```
 
+To check just the first example with Python 3.9+, run `python3 -B test/test_replay.py`.
+It runs both [English](README.md) and [Korean](README.ko.md) commands,
+compares their output and checks that an incomplete record stops the replay.
+If you collect a new [two-host trial](test/results/two-guest.json), review
+each read and the probe result before updating the example. Preserve any
+unexpected outcome in the test notes. Remove host details and secrets.
+The pgduet command itself still uses Bash and the PostgreSQL client.
+
 ### Small live test
 
 Use a clean test account and a separate host. Integration scripts can
