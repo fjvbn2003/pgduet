@@ -507,4 +507,6 @@ Two service nodes. No automatic promotion. Check the old writer is isolated befo
 
 [Restore drill](https://fjvbn2003.github.io/duet-lab/recovery.html?engine=postgres) · [Compare alternatives](https://fjvbn2003.github.io/duet-lab/compare.html?tool=pgduet&lang=en) · [Tool guide](https://fjvbn2003.github.io/duet-lab/tools.html?tool=pgduet&lang=en) · [12 recovery cases](https://fjvbn2003.github.io/duet-lab/cases/)
 
+Two-node tools in the same series: [mariaduet](https://github.com/fjvbn2003/mariaduet) (MariaDB) · [valkeyduet](https://github.com/fjvbn2003/valkeyduet) (Valkey) · [clickduet](https://github.com/fjvbn2003/clickduet) (ClickHouse) · [etcdduet](https://github.com/fjvbn2003/etcdduet) (etcd) · [weedduet](https://github.com/fjvbn2003/weedduet) (SeaweedFS) · [sqliteduet](https://github.com/fjvbn2003/sqliteduet) (SQLite) · [couchduet](https://github.com/fjvbn2003/couchduet) (CouchDB) · [natsduet](https://github.com/fjvbn2003/natsduet) (NATS JetStream) · [s3duet](https://github.com/fjvbn2003/s3duet) (S3) · [ociduet](https://github.com/fjvbn2003/ociduet) (OCI images) · [gitduet](https://github.com/fjvbn2003/gitduet) (Git). [Duet Lab](https://github.com/fjvbn2003/duet-lab) compares them and ships the offline kit.
+
 [Report a problem or share a trial](https://github.com/fjvbn2003/pgduet/issues/new/choose) · [Branches](BRANCHING.md) · [Security](SECURITY.md)
