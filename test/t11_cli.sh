@@ -138,7 +138,8 @@ printf '%s\n' "$*" >> "$WRAP_LOG"
 exec $WRAP_PSQL "$@"
 EOF
     chmod +x "$wrap/psql"
-    out="$(WRAP_LOG="$wrap/args" WRAP_PSQL="$PGDUET_PSQL" PGDUET_PSQL="$wrap/psql" \
+    real_psql="$PGDUET_PSQL"
+    out="$(WRAP_LOG="$wrap/args" WRAP_PSQL="$real_psql" PGDUET_PSQL="$wrap/psql" \
            PGDUET_A_PEER_DSN="postgresql://uri_peer:p%27%5C%20w@$PA:$PORT/$DB" \
            PGDUET_B_PEER_DSN="host=$PB port=$PORT dbname=$DB user=uri_peer password='p\\'\\\\ w'" \
            pgduet init --tables uri_t 2>&1)"; rc=$?
