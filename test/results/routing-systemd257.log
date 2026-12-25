@@ -1,0 +1,14 @@
+== the examples and the documentation show the same text
+pgduet routing: pgduet 0.1.0, Linux aarch64, bash 5.2.37(1)-release, Python 3.12.3, docker not running, 2026-12-25T22:22:23Z
+== systemd: the user unit
+  | systemd 257 (257.13-1~deb13u1)
+  ok    systemd-analyze verify accepts the unit as shipped
+  ok    it refuses a copy that starts a missing program
+  | replaced: ExecStart=/bin/bash CHECKOUT/bin/pgduet --config .work/pgduet.conf serve --node a --listen 127.0.0.1:36115
+  ok    daemon-reload and enable --now
+  ok    without a database /writer is 503, 51 ms after the start
+  ok    /writer is 200 after 1940 ms once the database answers
+  ok    killed with SIGKILL: /writer is 200 again 1138 ms after the kill
+  ok    HAProxy could not see two failed checks in that time
+  ok    stop: inactive, no failure recorded
+== result: 8 ok, 0 failed, parts skipped: none (3 s)

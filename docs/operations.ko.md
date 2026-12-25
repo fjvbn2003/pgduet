@@ -13,6 +13,8 @@ bin/pgduet check --json --timeout 5
 bin/pgduet check --prometheus --max-lag-bytes 16777216
 ```
 
+로드 밸런서가 노드를 고르게 하려면 `check` 결과 대신 [`pgduet serve`](routing.ko.md)를 쓰세요. 복제가 고장 나면 두 노드 모두 애플리케이션을 처리할 수 있어도 `check`는 전체를 실패로 판정합니다.
+
 `check`는 기존 상태만 읽습니다. 실제 테스트 쓰기가 허용될 때 `status`를 사용합니다. 데이터 자체는 `verify`로 별도 비교합니다. 부하가 클 수 있으므로 쓰기가 적은 시간에 실행합니다.
 
 | 신호 | 해석 |
@@ -60,7 +62,8 @@ bin/pgduet check --app-role orders_app --writer b --prometheus
 ```
 
 각 명령은 계획된 전환의 **서로 다른 단계**에서 사용합니다. 검사 자체는
-권한을 변경하거나 트래픽을 전환하거나 노드를 승격하지 않습니다.
+권한을 변경하거나 트래픽을 전환하거나 노드를 승격하지 않습니다. 로드 밸런서가 권한을
+따라가게 하려면 [`pgduet serve --app-role`](routing.ko.md#쓰기-애플리케이션이-하나일-때)을 쓰세요.
 
 1. 최초 권한과 복제 상태를 확인한 뒤 쓰기를 멈추고 진행 중인 트랜잭션과
    커넥션 풀을 비우세요. 다른 접근 경로도 격리하세요.

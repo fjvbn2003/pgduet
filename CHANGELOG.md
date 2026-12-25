@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+### Health checks for load balancers
+
+- `serve --node a|b`: read-only HTTP checks about one node on `/writer`, `/health`
+  and `/state`, for HAProxy or another balancer. Broken replication shows on
+  `/health` and never closes `/writer`. With `--app-role` the answers follow the
+  write grants of the application. It needs Python 3 on that server.
+  See [routing](docs/routing.md), also for what a move of the clients can cost.
+- `check --node a|b`: the same check as a command. It asks one node only.
+- An HAProxy configuration that does not move the clients back when a node returns
+  and a systemd unit in `examples/routing/`. `test/routing.sh` runs both with
+  replaced addresses, ports and paths, and CI does so on Ubuntu 24.04.
+
 ### Verification and test safety
 
 - Require node A to identify as 1 and B as 2. Reject empty inventories

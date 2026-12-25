@@ -1,6 +1,6 @@
 # pgduet
 
-[English](README.md) · [빠른 시작](#빠른-시작) · [모니터링과 복구](docs/operations.ko.md) · [Wiki](https://github.com/fjvbn2003/pgduet/wiki) · [기여 안내](CONTRIBUTING.ko.md) · [보안 제보](SECURITY.md) · [![CI](https://github.com/fjvbn2003/pgduet/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/fjvbn2003/pgduet/actions/workflows/ci.yml)
+[English](README.md) · [빠른 시작](#빠른-시작) · [모니터링과 복구](docs/operations.ko.md) · [로드 밸런서](docs/routing.ko.md) · [Wiki](https://github.com/fjvbn2003/pgduet/wiki) · [기여 안내](CONTRIBUTING.ko.md) · [보안 제보](SECURITY.md) · [![CI](https://github.com/fjvbn2003/pgduet/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/fjvbn2003/pgduet/actions/workflows/ci.yml)
 
 **PostgreSQL 두 곳을 양방향으로 복제하고 연결이 돌아오면 행 단위로 충돌을 처리합니다.**
 연결이 끊긴 동안에도 양쪽에서 쓸 수 있습니다. PostgreSQL 16 이상에서 Bash와 SQL로 동작합니다.
@@ -110,6 +110,9 @@ bin/pgduet check --prometheus --max-lag-bytes 16777216
 먼저 확인하세요. [대량 삭제 시험](test/results/tombstone-plan.md#한국어)에서는
 삭제 9천 건을 처리하며 순차 조회로 읽은 행이 40,900,500건에서 0건으로 줄었습니다.
 
+로드 밸런서가 모든 클라이언트를 한 노드에 두었다가 그 노드가 실패할 때만 옮기게 하려면
+[`pgduet serve`](docs/routing.ko.md)를 실행하세요. 옮길 때 잃을 수 있는 것도 그 문서에 있습니다.
+
 [운영 가이드](docs/operations.ko.md)에서 지표와 복구 순서를 확인하거나
 [Duet Lab](https://github.com/fjvbn2003/duet-lab/blob/main/README.ko.md)에서
 `./duet-lab run postgres --report replay.html`로 임시 노드 두 대의 통신 단절을 재현할 수 있습니다.
@@ -156,6 +159,10 @@ bin/pgduet check --prometheus --max-lag-bytes 16777216
    방향만 끊깁니다) 먼저 A 에 도착하게 둡니다. B 에서 A 로 가는 방향은 살아 있고, A 의
    `pgduet status` 가 B 의 마지막 하트비트가 언제 왔는지 보여 줍니다. 다음 단계로 넘어갈
    때 A 에 없는 쓰기는 사라집니다.
+
+   로드 밸런서가 [`pgduet serve`](docs/routing.ko.md#노드-다시-만들기) 를 쓴다면 먼저 클라이언트를
+   A 에 두라고 알립니다. `init` 이 끝날 때까지 두 노드가 모두 503 을 답합니다.
+
 2. 노드 B 에 그 데이터베이스가 있게 한 뒤(새 기계라면 빈 데이터베이스를 만듭니다) 두 노드에서
    복제를 걷어 냅니다. `--purge` 는 충돌 기록을 지우니 필요하면 먼저 보관합니다.
 
@@ -276,7 +283,7 @@ arm64와 amd64 Docker, 서로 다른 물리 호스트의 Rocky Linux VM 한 쌍�
 
 | 시험 | 시나리오 |
 |---|---|
-| t00 | init: 사전 점검, 기본 키 없는 테이블 거부, 스키마와 자료 복사, 시퀀스 나누기, 쓰기 권한과 업그레이드 중단·부분 반영 |
+| t00 | init: 사전 점검, 기본 키 없는 테이블 거부, 스키마와 자료 복사, 시퀀스 나누기, 쓰기 권한과 업그레이드 중단·부분 반영, 노드가 쓰기를 받을 수 있는지 묻는 검사 |
 | t01 | 노드마다 다른 행을 씀, 되돌이 없음(유휴 상태에서 튜플 카운터와 WAL 이 움직이지 않음) |
 | t02 | 단절 중 양쪽에서 같은 행을 갱신함 |
 | t03 | 단절 중 양쪽에서 같은 키를 삽입함, 적용 작업자가 한 번도 실패하지 않음 |

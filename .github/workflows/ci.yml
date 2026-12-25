@@ -52,6 +52,43 @@ jobs:
           grep -vx 'test/lib.sh' "$RUNNER_TEMP/scripts" |
             xargs shellcheck -x -P SCRIPTDIR --shell=bash --severity=warning
 
+  # The files of examples/routing/ with the HAProxy that Ubuntu 24.04 packages. A
+  # part that skips itself ends with status 77, so a missing program fails the step.
+  # Only the start of the systemd unit may be skipped, and the log then says so.
+  routing:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install HAProxy and pull PostgreSQL 16
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends haproxy
+          docker image inspect postgres:16 >/dev/null 2>&1 || docker pull postgres:16
+
+      - name: Versions
+        run: |
+          python3 --version
+          docker version --format 'docker {{.Server.Version}}'
+          haproxy -v
+          systemctl --version | sed -n 1p
+
+      - name: HAProxy between the clients and two nodes
+        run: test/routing.sh haproxy
+
+      # The runner user has no session of its own. Lingering starts one.
+      - name: systemd user unit
+        if: ${{ !cancelled() }}
+        run: |
+          sudo loginctl enable-linger "$(id -un)" || echo "no lingering here"
+          XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          export XDG_RUNTIME_DIR
+          for _ in $(seq 30); do systemctl --user show-environment >/dev/null 2>&1 && break; sleep 1; done
+          test/routing.sh systemd
+
   test:
     # One job per PostgreSQL version pair. docs/versions.md explains each row:
     #   15            not supported (no origin = none); only t14 runs and checks

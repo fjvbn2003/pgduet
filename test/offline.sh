@@ -37,7 +37,9 @@ bash test/check-series.sh
 bash test/check-scenarios.sh
 bash test/check-cli.sh
 
-# The recorded example is optional for Bash-only installations.
+# The recorded example and "pgduet serve" are optional for Bash-only installations.
 if command -v python3 >/dev/null 2>&1; then
     python3 -B test/test_replay.py
+    python3 -B test/test_serve.py
+    python3 -B test/test_routing_examples.py
 fi

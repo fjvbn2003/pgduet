@@ -36,7 +36,17 @@ Commands
                 --max-lag-bytes N  fail above this WAL lag in either direction
                 --app-role NAME --writer a|b|none
                                    audit application DML grants on both nodes
+                --node a|b         only whether this node can serve an application's writes.
+                                   Replication is not looked at. Takes --app-role without
+                                   --writer: the role must hold write grants here
                 --timeout S        connection and statement timeout (default 5)
+  serve       answer HTTP health checks about one node for a load balancer
+                (docs/routing.md). Reads only. Needs python3
+                --node a|b         the node to answer for (required)
+                --listen HOST:PORT (default 127.0.0.1:8432)
+                --interval S (default 2)  --stale-after S (default 10)
+                --app-role NAME    also require write grants of this role on the node
+                --max-lag-bytes N  for /health only
   status      replication state, lag, retained WAL, conflicts, tombstones
                 --json             machine-readable
                 --no-probe         do not send a heartbeat first
@@ -799,9 +809,10 @@ gauge() {
 # Check the login itself and roles it can assume. Privilege functions also
 # include PUBLIC and inherited grants. A column grant alone can permit DML.
 # No application SQL, role changes or data reads take place during a check.
+# A managed table that no longer exists is an error, unless $2 is "existing".
 writer_rights() {
     PGCONNECT_TIMEOUT="$timeout" q "$1" -w -v timeout="${timeout}s" -v app="$app_role" \
-        -v expected="$(node_num "$1")" 2>/dev/null <<'SQL'
+        -v expected="$(node_num "$1")" -v scope="${2:-all}" 2>/dev/null <<'SQL'
 BEGIN READ ONLY;
 SET LOCAL search_path = pg_catalog;
 SET LOCAL statement_timeout TO :'timeout';
@@ -834,15 +845,75 @@ SELECT CASE WHEN (SELECT rolcanlogin FROM login) THEN 1 ELSE 0 END,
                               ORDER BY nspname COLLATE "C", relname COLLATE "C")) FROM managed)
 FROM grants
 HAVING (SELECT node_id FROM pgduet.node) = :'expected'::integer
-   AND (SELECT count(*) FROM managed) = (SELECT count(*) FROM pgduet.managed)
+   AND (:'scope' = 'existing' OR (SELECT count(*) FROM managed) = (SELECT count(*) FROM pgduet.managed))
    AND EXISTS (SELECT FROM managed);
 COMMIT;
 SQL
 }
 
+# Can this node serve an application's writes? Asks one node, and only what is
+# true on it. Broken or late replication is left out on purpose: both nodes would
+# see it, and a balancer acting on it would lose both (docs/routing.md).
+# "not_set_up" and "copying" keep clients off a node that is being rebuilt. Its
+# database answers, but it is empty or half filled.
+check_writable() {
+    PGCONNECT_TIMEOUT="$timeout" q "$1" -w -v timeout="${timeout}s" -v expected="$(node_num "$1")" 2>/dev/null <<'SQL'
+SET statement_timeout TO :'timeout';
+BEGIN READ ONLY;
+SELECT to_regclass('pgduet.node') IS NOT NULL AS installed \gset
+\if :installed
+SELECT concat_ws(' ', 'answered',
+       CASE WHEN pg_is_in_recovery() THEN 'in_recovery' END,
+       CASE WHEN current_setting('default_transaction_read_only') = 'on' THEN 'read_only' END,
+       CASE WHEN (SELECT node_id FROM pgduet.node) IS DISTINCT FROM :'expected'::int THEN 'node_identity' END,
+       CASE WHEN s.oid IS NULL THEN 'not_set_up'
+            WHEN EXISTS (SELECT FROM pg_subscription_rel r WHERE r.srsubid = s.oid AND r.srsubstate <> 'r')
+            THEN 'copying' END)
+FROM pg_database d LEFT JOIN pg_subscription s ON s.subdbid = d.oid AND s.subname = 'pgduet_sub'
+WHERE d.datname = current_database();
+\else
+SELECT 'answered not_set_up';
+\endif
+COMMIT;
+SQL
+}
+
+# check --node: uses node, timeout, app_role and fmt of cmd_check.
+check_one_node() {
+    local out='' reasons='' rights='' login='' all_dml='' pattern='^answered( [a-z_]+)*$' reason='' faults='' comma=''
+    if [ -z "$(dsn_of "$node")" ]; then
+        reasons=unconfigured
+    elif ! out="$(check_writable "$node")" || ! [[ $out =~ $pattern ]]; then
+        reasons=unavailable
+    else
+        reasons="${out#answered}"
+        # Grants say nothing more about a node that is closed already. A dropped table takes
+        # no writes, so it must not close the only node on which the application may write.
+        if [ -z "$reasons" ] && [ -n "$app_role" ]; then
+            if ! rights="$(writer_rights "$node" existing)" || ! [[ $rights =~ ^([01]\|){4}[0-9a-f]{32}$ ]]; then
+                reasons=grant_check
+            else
+                IFS='|' read -r login _ _ all_dml _ <<< "$rights"
+                if [ "$login" != 1 ]; then reasons=role_unavailable
+                elif [ "$all_dml" != 1 ]; then reasons=writer_missing; fi
+            fi
+        fi
+    fi
+    if [ "$fmt" = json ]; then
+        for reason in $reasons; do faults="$faults$comma\"$reason\""; comma=,; done
+        printf '{"schema":1,"tool":"pgduet","node":"%s","writable":%s,"reasons":[%s]}\n' \
+            "$node" "$(if [ -z "$reasons" ]; then echo true; else echo false; fi)" "$faults"
+    elif [ -z "$reasons" ]; then
+        echo WRITABLE
+    else
+        echo "NOT WRITABLE ${reasons# }"
+    fi
+    [ -z "$reasons" ]
+}
+
 cmd_check() {
     local app_role="" writer="" rights login unsafe any_dml all_dml tables first_tables=""
-    local fmt=text timeout=5 max_lag="" reasons="" a=false b=false node row identity sub publication triggers slot lag retained
+    local fmt=text timeout=5 max_lag="" reasons="" a=false b=false node="" row identity sub publication triggers slot lag retained
     local max=0 held=0 complete=true healthy=true rc=0 metrics='{}' reason
     while [ $# -gt 0 ]; do
         case "$1" in
@@ -862,10 +933,20 @@ cmd_check() {
             --max-lag-bytes)
                 [[ ${2:-} =~ ^(0|[1-9][0-9]{0,17})$ ]] || die "check: --max-lag-bytes needs a nonnegative integer"
                 max_lag="$2"; shift 2 ;;
+            --node)
+                [[ -z $node && ${2:-} =~ ^(a|b)$ ]] || die "check: --node needs a or b"
+                node="$2"; shift 2 ;;
             *) die "check: unknown option $1" ;;
         esac
     done
 
+    if [ -n "$node" ]; then
+        if [ "$fmt" = prometheus ] || [ -n "$writer$max_lag" ]; then
+            die "check: --node takes only --app-role, --json and --timeout"
+        fi
+        check_one_node
+        return
+    fi
     if { [ -z "$writer" ] && [ -n "$app_role" ]; } || { [ -z "$app_role" ] && [ -n "$writer" ]; }; then
         die "check: use --app-role and --writer together"
     fi
@@ -947,6 +1028,15 @@ cmd_check() {
             if [ "$complete" = true ]; then echo "lag_bytes=$max retained_wal_bytes=$held"; fi ;;
     esac
     return "$rc"
+}
+
+# bash cannot listen on a port, so lib/serve.py answers HTTP. It asks this file
+# for "check --node" and "check" and has no SQL of its own (docs/design.md, 10).
+cmd_serve() {
+    local python=""
+    python="$(command -v python3)" || die "serve needs python3 (3.6 or later). The other commands do not"
+    [ -r "$SELF_DIR/../lib/serve.py" ] || die "cannot read $SELF_DIR/../lib/serve.py"
+    exec "$python" -I -B "$SELF_DIR/../lib/serve.py" "$BASH" "$SELF_DIR/$(basename "$0")" "$@"
 }
 
 cmd_status() {
@@ -1519,6 +1609,7 @@ main() {
     case "$cmd" in
         init) cmd_init "$@" ;;
         check) cmd_check "$@" ;;
+        serve) cmd_serve "$@" ;;
         status) cmd_status "$@" ;;
         conflicts) cmd_conflicts "$@" ;;
         verify) cmd_verify "$@" ;;

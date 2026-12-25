@@ -1,0 +1,119 @@
+== the examples and the documentation show the same text
+...........
+----------------------------------------------------------------------
+Ran 11 tests in 0.015s
+
+OK
+pgduet routing: pgduet 0.1.0, Darwin arm64, bash 3.2.57(1)-release, Python 3.9.6, docker 29.7.2, 2026-12-25T22:32:10Z
+== haproxy: which node a balancer is told to use, and where the clients are
+  haproxy is not installed here. Only the answers it would act on are checked.
+  | replaced: stats socket .work/haproxy.sock mode 600 level admin
+  | replaced: bind 127.0.0.1:56889
+  | replaced: server pgduet_a 127.0.0.1:56885 port 56887
+  | replaced: server pgduet_b 127.0.0.1:56886 port 56888 backup
+  | server A 16.16 (Debian 16.16-1.pgdg13+1), B 16.16 (Debian 16.16-1.pgdg13+1), image postgres:16
+  ok    healthy pair: both nodes can take writes (after 216 ms)
+  ok    healthy pair: /health is 200 on both (after 2 ms)
+  -- the replication link is cut
+  ok    /health is 503 on both (after 8720 ms)
+  | A: no: a_slot b_slot
+  ok    /writer stayed 200 on both nodes all that time
+  -- A is stopped while B lacks its last writes
+  the stop took 190 ms
+  ok    only B is offered (after 446 ms)
+  ok    the documented risk, B does not have the last two writes of A
+  -- A comes back, first without the link
+  ok    both are offered again (after 1468 ms)
+  ok    the documented limit, A is offered although it lacks the writes of B
+  ok    the link is back: /health is 200 on both (after 2903 ms)
+  ok    the pair caught up and holds the same rows
+  ok    one version of the row that changed on both sides is left
+  ok    the other version is in the conflict log of B
+  -- the planned way back to A
+  -- A freezes
+  ok    only B is offered (after 5613 ms)
+  ok    the answer about A names the reason
+  ok    15 s later 3 psql processes are in the client container
+  ok    A continues: both are offered (after 2 ms)
+  ok    /health is 200 on both (after 2 ms)
+  -- B refuses writes
+  ok    only A is offered (after 1481 ms)
+  ok    the answer about B names the reason
+  ok    both are offered (after 1776 ms)
+  -- the application takes every connection of A
+  | the application got 34 connections, then 53300
+  ok    the documented limit, an account without reserved connections cannot look
+  ok    the account with pg_use_reserved_connections kept A in service
+  -- one application writer: the answers follow the grants of the role
+  ok    no grant: no node is offered (after 113 ms)
+  ok    the answer names the reason
+  ok    granted on A (after 1758 ms)
+  ok    revoked on A (after 1837 ms)
+  ok    granted on B (after 1836 ms)
+  -- B is rebuilt from A
+  ok    no node is offered without pgduet (after 105 ms)
+  ok    the answer names the reason
+  ok    the empty B answers and is not offered
+  ok    both are offered after init (after 507 ms)
+  ok    the rebuilt B holds the same rows
+  -- B is started as a standby
+  ok    a server in recovery is not offered
+  ok    only A is offered (after 2 ms)
+  | serve A: pgduet: answering for node a on 127.0.0.1 port 56887
+  | serve A: pgduet: writer: yes  health: no (check_failed)
+  | serve A: pgduet: writer: yes  health: yes
+  | serve A: pgduet: writer: yes  health: no (a_slot b_slot)
+  | serve A: pgduet: writer: no (local_unavailable)  health: no (a_slot b_slot)
+  | serve A: pgduet: writer: no (local_unavailable)  health: no (a_unavailable b_slot)
+  | serve A: pgduet: writer: yes  health: no (a_unavailable b_slot)
+  | serve A: pgduet: writer: yes  health: no (a_slot b_slot)
+  | serve A: pgduet: writer: yes  health: no (a_slot)
+  | serve A: pgduet: writer: yes  health: yes
+  | serve A: pgduet: writer: yes  health: no (a_unavailable)
+  | serve A: pgduet: writer: no (local_unavailable)  health: no (a_unavailable)
+  | serve A: pgduet: writer: no (local_unavailable)  health: no (a_unavailable b_slot)
+  | serve A: pgduet: writer: yes  health: no (a_unavailable b_slot)
+  | serve A: pgduet: writer: yes  health: yes
+  | serve A: pgduet: writer: no (not_set_up)  health: yes
+  | serve A: pgduet: writer: no (not_set_up)  health: no (a_unavailable b_unavailable)
+  | serve A: pgduet: writer: no (local_unavailable)  health: no (a_unavailable b_unavailable)
+  | serve A: pgduet: writer: yes  health: no (a_unavailable b_unavailable)
+  | serve A: pgduet: writer: yes  health: yes
+  | serve A: pgduet: writer: yes  health: no (a_slot b_unavailable)
+  | serve A: pgduet: stopped
+  | serve B: pgduet: answering for node b on 127.0.0.1 port 56888
+  | serve B: pgduet: writer: yes  health: no (check_failed)
+  | serve B: pgduet: writer: yes  health: yes
+  | serve B: pgduet: writer: yes  health: no (a_slot b_slot)
+  | serve B: pgduet: writer: yes  health: no (a_unavailable b_slot)
+  | serve B: pgduet: writer: yes  health: no (a_slot b_slot)
+  | serve B: pgduet: writer: yes  health: no (a_slot)
+  | serve B: pgduet: writer: yes  health: yes
+  | serve B: pgduet: writer: yes  health: no (a_unavailable)
+  | serve B: pgduet: writer: yes  health: no (a_unavailable b_slot)
+  | serve B: pgduet: writer: yes  health: yes
+  | serve B: pgduet: writer: no (read_only)  health: yes
+  | serve B: pgduet: writer: yes  health: yes
+  | serve B: pgduet: writer: no (not_set_up)  health: yes
+  | serve B: pgduet: writer: no (not_set_up)  health: no (a_unavailable b_unavailable)
+  | serve B: pgduet: writer: no (local_unavailable)  health: no (a_unavailable b_unavailable)
+  | serve B: pgduet: writer: yes  health: no (a_unavailable b_unavailable)
+  | serve B: pgduet: writer: yes  health: yes
+  | serve B: pgduet: writer: no (in_recovery)  health: yes
+  | serve B: pgduet: writer: no (in_recovery)  health: no (a_slot b_unavailable)
+  | serve B: pgduet: stopped
+  | both answers: 1798237937355 both
+  | both answers: 1798237953155 b
+  | both answers: 1798237955169 both
+  | both answers: 1798237970165 b
+  | both answers: 1798237985383 both
+  | both answers: 1798237987122 a
+  | both answers: 1798237989118 both
+  | both answers: 1798238007115 none
+  | both answers: 1798238017154 both
+  | both answers: 1798238019167 a
+  ok    both serve processes ended on SIGTERM
+  skipped: HAProxy itself did not run, because it is not installed. The checks above are about the nodes and serve only.
+== systemd: the user unit
+  skipped: systemd is not installed here
+== result: 35 ok, 0 failed, parts skipped: haproxy systemd (88 s)

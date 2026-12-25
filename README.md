@@ -1,6 +1,6 @@
 # pgduet
 
-[한국어](README.ko.md) · [Quick start](#quick-start) · [Monitoring and recovery](docs/operations.md) · [Wiki](https://github.com/fjvbn2003/pgduet/wiki) · [Contribute](CONTRIBUTING.md) · [Security](SECURITY.md) · [![CI](https://github.com/fjvbn2003/pgduet/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/fjvbn2003/pgduet/actions/workflows/ci.yml)
+[한국어](README.ko.md) · [Quick start](#quick-start) · [Monitoring and recovery](docs/operations.md) · [Load balancers](docs/routing.md) · [Wiki](https://github.com/fjvbn2003/pgduet/wiki) · [Contribute](CONTRIBUTING.md) · [Security](SECURITY.md) · [![CI](https://github.com/fjvbn2003/pgduet/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/fjvbn2003/pgduet/actions/workflows/ci.yml)
 
 **Compare two PostgreSQL sites and resolve row conflicts after an outage.**
 pgduet sets up bidirectional logical replication. Both sites can accept writes
@@ -144,6 +144,9 @@ commit procedure](docs/operations.md#upgrade-an-installed-pair). In a
 [reproducible 9,000-row delete](test/results/tombstone-plan.md), the new lookup
 reduced rows read by sequential scans from 40,900,500 to zero.
 
+To let a load balancer keep all clients on one node and move them when that node
+fails, run [`pgduet serve`](docs/routing.md). Read there what a move can cost.
+
 See the [operations guide](docs/operations.md) for metrics and recovery steps.
 To try a partition on a disposable pair, run
 `./duet-lab run postgres --report replay.html` in [Duet Lab](https://github.com/fjvbn2003/duet-lab).
@@ -202,6 +205,10 @@ whole time.
    an invalidated slot: only the A to B direction is broken), let them reach A
    first: B to A still works, and `pgduet status` on A shows when B's last
    heartbeat arrived. Anything not on A when you continue is lost.
+
+   If a load balancer uses [`pgduet serve`](docs/routing.md#rebuild-a-node), first
+   tell it to keep the clients on A. Both nodes answer 503 until `init` finishes.
+
 2. Make sure the database exists on node B (create an empty one if B is new),
    then remove replication from both nodes. Save the conflict log first if you
    need it: `--purge` drops it.
@@ -397,7 +404,7 @@ reason. CI runs the suite on every supported version and on four mixed pairs
 
 | Test | Scenario |
 |---|---|
-| t00 | init: precheck, refusal of keyless tables, schema and data copy, sequence split, application grants and partial upgrade handling |
+| t00 | init: precheck, refusal of keyless tables, schema and data copy, sequence split, application grants, partial upgrade handling, and the check whether one node takes writes |
 | t01 | different rows on each node; no loop (tuple counters and WAL stay still when idle) |
 | t02 | same row updated on both nodes while apart |
 | t03 | same key inserted on both nodes while apart; apply worker never fails |
