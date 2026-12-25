@@ -76,4 +76,28 @@ out="$(pgduet purge --tombstones '1 hour' 2>&1)"
 eq "$(sa "SELECT count(*) FROM pgduet.tombstone")" "$n" "(h) purge keeps tombstones younger than the retention"
 out="$(pgduet purge --tombstones '0 seconds' 2>&1)"
 both "SELECT count(*) FROM pgduet.tombstone" 0 "(h) purge removes tombstones past the retention on both nodes"
+
+# (i) Keys whose text form follows a session setting. The apply worker runs with
+#     the server's defaults; the application's login has its own.
+app="SET bytea_output = 'escape'; SET IntervalStyle = 'iso_8601'; SET TimeZone = 'Asia/Seoul'; SET DateStyle = 'SQL, DMY';"
+pgduet ddl "CREATE DOMAIN utc_at AS timestamptz;
+            CREATE TABLE t5b (k bytea PRIMARY KEY, v text);
+            CREATE TABLE t5i (k interval PRIMARY KEY, v text);
+            CREATE TABLE t5d (k utc_at PRIMARY KEY, v text)" 2>/dev/null
+t5_rows() {
+    printf '%s' "INSERT INTO t5b VALUES (decode('01ff', 'hex'), '$1'); INSERT INTO t5i VALUES ('1 day 02:00', '$1');
+                 INSERT INTO t5d VALUES ('2026-01-01 00:00:00+00', '$1')"
+}
+sa "$app $(t5_rows old)" >/dev/null
+converged "(i) seed rows"
+partition
+sa "$app DELETE FROM t5b; DELETE FROM t5i; DELETE FROM t5d" >/dev/null
+sleep 0.1
+sb "$app DELETE FROM t5b; DELETE FROM t5i; DELETE FROM t5d; $(t5_rows reborn)" >/dev/null
+heal
+converged "(i) bytea, interval and domain keys, sessions with their own output settings"
+for t in t5b t5i t5d; do
+    both "SELECT v FROM $t" reborn "(i) $t: the row inserted after the delete survives on both"
+    eq "$(conflicts_b "public.$t" delete_stale)" 1 "(i) $t: B matched A's tombstone and logged the stale delete"
+done
 finish

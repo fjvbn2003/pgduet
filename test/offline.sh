@@ -35,6 +35,7 @@ bash test/assertions.sh
 bash test/check-benchmark.sh
 bash test/check-series.sh
 bash test/check-scenarios.sh
+bash test/check-cli.sh
 
 # The recorded example is optional for Bash-only installations.
 if command -v python3 >/dev/null 2>&1; then

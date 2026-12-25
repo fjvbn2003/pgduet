@@ -254,6 +254,9 @@ seconds from wiping node B until both nodes were identical (s8).
 - Sequences that are not owned by a column of a managed table are not split.
 - DDL must go through `pgduet ddl`. If it fails on the second node the CLI
   exits with status 3 and the schemas differ until you fix them.
+- **Dropping a table that still receives writes stops replication.** Stop
+  writing to it on both nodes and run `pgduet wait` before
+  `pgduet ddl "DROP TABLE ..."` ([procedure](docs/operations.md#drop-a-managed-table)).
 - **One pgduet setup per pair of servers.** The replication slot is called
   `pgduet_sub`, and slot names are unique per server, not per database, so a
   second database on the same two servers cannot be set up; `init` refuses
@@ -399,15 +402,15 @@ reason. CI runs the suite on every supported version and on four mixed pairs
 | t02 | same row updated on both nodes while apart |
 | t03 | same key inserted on both nodes while apart; apply worker never fails |
 | t04 | delete against update |
-| t04b | large (TOASTed) values in conflicts |
+| t04b | large (TOASTed) values in conflicts, large arrays of enums, floats and dates |
 | t04c | a local insert racing a delete of the same key, local or from the peer; one transaction of 150,000 inserts and 75,000 deletes |
-| t05 | deletes against inserts, re-insert after delete, incarnations, time zones, purge |
+| t05 | deletes against inserts, re-insert after delete, incarnations, time zones and other output settings, purge |
 | t06 | sequences: 4000 concurrent inserts, no duplicate id |
 | t07 | one node's clock an hour behind |
 | t08 | randomized load on both nodes over the same keys with a partition in the middle, several seeds |
 | t09 | the same conflicts on plain logical replication, without pgduet (they diverge or stop) |
 | t10 | refused and detected cases: key change, TRUNCATE, forged versions, privileges, unique and foreign-key conflicts |
-| t11 | CLI: status, conflicts, injection attempts, ddl on one node only, upgrade, teardown |
+| t11 | CLI: status, conflicts, injection attempts, ddl on one node only, dropped tables, upgrade, teardown, URI connection strings |
 | t13 | rebuilding a node: node B loses its database, teardown drops the orphaned slot, init sets B up again from A |
 | t14 | PostgreSQL versions: what `status` and the precheck read on 17, 18 and 19, `wal_level = replica` on 19, `--copy-schema` between two versions, the refusal on 15 and why a row filter does not help there |
 

@@ -100,7 +100,10 @@ Consequences, all checked on 16.16:
   checked). Outside the database it lives wherever you keep the CLI settings:
   a `pgduet.conf` readable only by you (`chmod 600`), environment variables of a
   one-off container, or a Podman secret (see the examples). Never on the
-  command line.
+  command line: `init` hands the peer connection strings to `psql` on standard
+  input, not as an argument. `PGDUET_A_DSN` and `PGDUET_B_DSN` are `psql`
+  arguments, so keep passwords out of these two and use `~/.pgpass` or
+  `PGPASSWORD` for them.
 - Changing the password: `ALTER ROLE pgduet PASSWORD ...` on both nodes, then
   on each node `ALTER SUBSCRIPTION pgduet_sub CONNECTION '...password=new...'`
   as `pgduet`. Until both are done, the apply workers fail to connect and

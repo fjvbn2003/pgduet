@@ -31,8 +31,9 @@ with the reporter.
 ## Things to know when deploying
 
 - **Passwords.** Put them in `~/.pgpass` or `PGPASSFILE`, not on the command
-  line. The connection string each node uses to reach its peer
-  (`PGDUET_*_PEER_DSN`) is stored in `pg_subscription.subconninfo`, which only
+  line. `PGDUET_A_DSN` and `PGDUET_B_DSN` are passed to `psql` as an argument
+  that other local users can see, so keep passwords out of them. The connection
+  string each node uses to reach its peer (`PGDUET_*_PEER_DSN`) is stored in `pg_subscription.subconninfo`, which only
   superusers can read; if it carries a password, that password is at rest in
   the catalog. Prefer certificate or `.pgpass` authentication on the peer
   connection. That choice exists only for a superuser: a subscription owned by

@@ -57,6 +57,42 @@
 
 ### Fixed
 
+Back up, replace the CLI and the SQL file together and run `pgduet upgrade` on
+installed pairs: the first three fixes below live in the generated triggers and
+SQL functions. See the [upgrade procedure](docs/operations.md#upgrade-an-installed-pair).
+
+- A row inserted again after a delete could disappear on one node when the
+  application's session used another output setting than the apply worker.
+  Affected keys: `bytea` with `bytea_output = 'escape'`, `interval` with another
+  `IntervalStyle`, and a domain over `timestamptz` with another `TimeZone`. The
+  generated trigger functions now pin these settings, `DateStyle` and
+  `extra_float_digits`. Integer, text, uuid and plain `timestamptz` keys were not
+  affected. **Tombstone format:** the keys above are now always recorded with
+  hex `bytea`, `postgres` intervals and UTC. Tombstones an older version wrote in
+  another form no longer match, so upgrade with writers stopped and both nodes
+  caught up. The settings cost about 1 to 3 µs per trigger call
+  ([design 7.14](docs/design.md#7-holes-found-and-how-they-were-handled)).
+- An UPDATE of a row with a large array (over 1800 bytes) of an enum or another
+  type outside `pg_catalog` failed with `type "..." does not exist`. With
+  `extra_float_digits = 0` a large `float4[]` or `float8[]` was rounded on both
+  nodes by any UPDATE of its row, which `verify` cannot show. Values rounded
+  earlier stay rounded; restore them from their source.
+- `pgduet ddl "DROP TABLE ..."` of a managed table left `check`, `verify`,
+  `upgrade`, `teardown` and the regeneration of every other trigger broken.
+  `init`, `ddl`, `upgrade` and `teardown` now forget tables that no longer exist,
+  so `pgduet upgrade` repairs a pair in this state. A managed table that one `ddl`
+  drops and creates again is registered as a new table. An older `ddl` left such
+  a table unmanaged: `upgrade` and `ddl` now list the tables that are not
+  replicated when a managed one is gone. Add yours with `pgduet add-table`.
+- `pgduet ddl` exits 1 instead of 0 when it could not regenerate the triggers.
+  The SQL itself is then in place on both nodes and must not be run again.
+- `init` no longer passes the peer connection string, which can hold a password,
+  as a `psql` argument. It goes through standard input. If other people can log
+  in to the host where an earlier `init` ran, or its process accounting is kept,
+  consider changing that password.
+- Accept `postgresql://` URIs in `PGDUET_*_PEER_DSN`. `init` used to fail after
+  it had already installed the triggers.
+
 - Reject negative retention in the CLI and SQL functions. Run `pgduet upgrade`
   after backing up to update existing SQL objects.
 - A large `verify --diff` now exits 2 for differences after printing the

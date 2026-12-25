@@ -163,7 +163,40 @@ bin/pgduet verify --diff --fk
 bin/pgduet purge --dry-run --tombstones '30 days' --conflicts '90 days'
 ```
 
-Schedule one change at a time across the pair. A DDL change can succeed on only one side (exit 3). Inspect both schemas before retrying. Upgrade installed SQL objects with `bin/pgduet upgrade` during a maintenance window after taking backups to get the SQL-side retention checks.
+Schedule one change at a time across the pair. A DDL change can succeed on only one side (exit 3). Inspect both schemas before retrying. With exit 1 read the message: the SQL either failed on A and changed nothing, or is in place on both nodes and only the trigger regeneration failed. In the second case do not repeat the SQL. Remove the cause and run `bin/pgduet upgrade`. Upgrade installed SQL objects with `bin/pgduet upgrade` during a maintenance window after taking backups to get the SQL-side retention checks.
+
+## Drop a managed table
+
+A change to a table that the receiving node has already dropped stops its apply
+worker for good, so no change to the table may be on its way during the drop.
+
+1. Stop writing to the table on both nodes and wait for open transactions.
+2. Run the drop through the CLI. It also removes the table from pgduet.
+
+   ```sh
+   bin/pgduet wait --timeout 60
+   bin/pgduet ddl "DROP TABLE old_events"
+   bin/pgduet wait --timeout 60
+   bin/pgduet check
+   ```
+
+If a table was dropped with `psql` on both nodes instead, `check` reports
+`*_subscription`, `*_publication` and `*_triggers`. Run `bin/pgduet upgrade`
+to clean up. A pair on which an older version of `pgduet ddl` dropped a table is
+in the same state and is repaired the same way. `verify` cannot run until then;
+use `bin/pgduet wait` to confirm that both nodes have caught up.
+
+If the table was also created again under the same name, that new table is not
+replicated, and `check` is healthy without it. `upgrade` therefore lists the
+tables that are not managed. Make the rows the same on both nodes, then run
+`bin/pgduet add-table` for the ones you want replicated.
+
+If the server log of one node repeats `logical replication target relation
+"public.old_events" does not exist`, a change arrived after the drop. Create the
+table on that node again with `psql`, with the old columns plus
+`pgduet_ts timestamptz, pgduet_node smallint, pgduet_born timestamptz`. The
+worker then skips the leftover changes. Run `bin/pgduet wait`, drop the table
+there and run `bin/pgduet check`.
 
 ## Upgrade an installed pair
 
@@ -171,7 +204,13 @@ Use this procedure for the pgduet SQL functions and generated triggers.
 An engine major-version upgrade has [different prerequisites](versions.md).
 Refresh existing triggers to avoid repeated table scans during
 [large inserts](../test/results/insert-plan.md) and
-[large deletes](../test/results/tombstone-plan.md).
+[large deletes](../test/results/tombstone-plan.md). The upgrade is also needed
+if you use a `bytea` or `interval` key or a key domain over `timestamptz`, or
+have large arrays of enums, of types from an extension or of floats
+([changes](../CHANGELOG.md)). Tombstones of such keys that an older version
+wrote in another text form no longer match afterwards. With writers stopped and
+both nodes caught up, as below, no older delete is still on its way that would
+need them.
 
 1. Back up both sites independently and test a restore. Compare the database,
    host, role and intended pgduet node ID behind each DSN. Record the current

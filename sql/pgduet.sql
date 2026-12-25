@@ -152,6 +152,7 @@ BEGIN
         END IF;
         UPDATE pgduet.node SET node_id = p_node;
         -- the node id is baked into the generated trigger functions
+        PERFORM pgduet.forget_dropped();
         FOR r IN SELECT rel FROM pgduet.managed LOOP
             PERFORM pgduet.refresh_table(r.rel);
         END LOOP;
@@ -188,7 +189,8 @@ $$;
 CREATE OR REPLACE FUNCTION pgduet._key_expr(p_rel regclass, p_alias text) RETURNS text
 LANGUAGE sql STABLE AS $$
     -- timestamptz is rendered in UTC so the key does not depend on the
-    -- session's TimeZone (the apply worker and a client may differ)
+    -- session's TimeZone (the apply worker and a client may differ). Other
+    -- types rely on the output settings pinned on the generated functions.
     SELECT 'jsonb_build_object(' || string_agg(
                format('%L, %s', attname,
                       CASE WHEN typ = 'timestamptz'::regtype
@@ -198,8 +200,12 @@ LANGUAGE sql STABLE AS $$
     FROM pgduet._pk_columns(p_rel)
 $$;
 
+-- search_path is pinned so that format_type() below names a type outside
+-- pg_catalog with its schema: the generated code runs with this same path.
 CREATE OR REPLACE FUNCTION pgduet.refresh_table(p_rel regclass) RETURNS void
-LANGUAGE plpgsql AS $fn$
+LANGUAGE plpgsql
+SET search_path = pg_catalog, pg_temp
+AS $fn$
 DECLARE
     v_oid    oid := p_rel::oid;
     v_node   smallint := pgduet.node_id();
@@ -213,6 +219,14 @@ DECLARE
     v_lfn    text := format('pgduet.%I', 'l_' || p_rel::oid);
     v_afn    text := format('pgduet.%I', 'a_' || p_rel::oid);
     v_xfn    text := format('pgduet.%I', 'x_' || p_rel::oid);
+    -- Tombstone keys, row images and the text form of large arrays must not
+    -- depend on the session: a client and the apply worker may differ. The
+    -- same list as VERIFY_SET in bin/pgduet.
+    v_output constant text := $set$SET TimeZone = 'UTC'
+SET DateStyle = 'ISO, YMD'
+SET IntervalStyle = 'postgres'
+SET extra_float_digits = 3
+SET bytea_output = 'hex'$set$;
 BEGIN
     SELECT format('%I.%I', n.nspname, c.relname) INTO v_qname
     FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.oid = v_oid;
@@ -260,6 +274,7 @@ CREATE OR REPLACE FUNCTION %1$s() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = pg_catalog, pg_temp
 SET enable_seqscan = off
+%11$s
 AS $body$
 DECLARE
     n   timestamptz := pgduet.now();
@@ -302,7 +317,7 @@ BEGIN
     NEW.pgduet_node := %7$s;
     RETURN NEW;
 END $body$
-$gen$, v_lfn, v_qname, v_keynew, v_keyold, v_pknew, v_pkold, v_node, coalesce(v_detoast, ''), v_qname, v_match);
+$gen$, v_lfn, v_qname, v_keynew, v_keyold, v_pknew, v_pkold, v_node, coalesce(v_detoast, ''), v_qname, v_match, v_output);
 
     -- After a local insert has passed the unique index (7.13). The row lock
     -- above cannot see a row that was inserted and deleted by replication
@@ -317,6 +332,7 @@ CREATE OR REPLACE FUNCTION %1$s() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = pg_catalog, pg_temp
 SET enable_seqscan = off
+%6$s
 AS $body$
 DECLARE
     tts timestamptz;
@@ -329,7 +345,7 @@ BEGIN
     END IF;
     RETURN NULL;
 END $body$
-$gen$, v_xfn, v_qname, v_keynew, v_qname, v_match);
+$gen$, v_xfn, v_qname, v_keynew, v_qname, v_match, v_output);
 
     -- Replication apply (ENABLE REPLICA: fires only in the apply worker).
     EXECUTE format($gen$
@@ -337,6 +353,7 @@ CREATE OR REPLACE FUNCTION %1$s() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = pg_catalog, pg_temp
 SET enable_seqscan = off
+%7$s
 AS $body$
 DECLARE
     o     %2$s%%ROWTYPE;
@@ -412,7 +429,7 @@ BEGIN
         RETURN OLD;
     END IF;
 END $body$
-$gen$, v_afn, v_qname, v_qname, v_keynew, v_keyold, v_match);
+$gen$, v_afn, v_qname, v_qname, v_keynew, v_keyold, v_match, v_output);
 
     EXECUTE format('REVOKE ALL ON FUNCTION %s() FROM PUBLIC', v_lfn);
     EXECUTE format('REVOKE ALL ON FUNCTION %s() FROM PUBLIC', v_afn);
@@ -541,6 +558,10 @@ DECLARE v_qname text;
 BEGIN
     SELECT format('%I.%I', n.nspname, c.relname) INTO v_qname
     FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.oid = p_rel::oid;
+    IF v_qname IS NULL THEN
+        PERFORM pgduet.forget_dropped();
+        RETURN;
+    END IF;
     IF EXISTS (SELECT 1 FROM pg_publication_rel pr JOIN pg_publication p ON p.oid = pr.prpubid
                WHERE p.pubname = 'pgduet_pub' AND pr.prrelid = p_rel::oid) THEN
         EXECUTE format('ALTER PUBLICATION pgduet_pub DROP TABLE %s', v_qname);
@@ -558,6 +579,25 @@ BEGIN
     IF p_forget OR p_drop_columns THEN
         DELETE FROM pgduet.managed WHERE rel = p_rel;
     END IF;
+END $fn$;
+
+-- DROP TABLE takes the triggers and the publication entry with it, but not the
+-- row in pgduet.managed nor the generated functions. Returns how many tables
+-- were forgotten.
+CREATE OR REPLACE FUNCTION pgduet.forget_dropped() RETURNS integer
+LANGUAGE plpgsql AS $fn$
+DECLARE v_oid oid; n integer := 0;
+BEGIN
+    FOR v_oid IN
+        DELETE FROM pgduet.managed m
+        WHERE NOT EXISTS (SELECT 1 FROM pg_class c WHERE c.oid = m.rel::oid)
+        RETURNING m.rel::oid
+    LOOP
+        EXECUTE format('DROP FUNCTION IF EXISTS pgduet.%I(), pgduet.%I(), pgduet.%I()',
+                       'l_' || v_oid, 'a_' || v_oid, 'x_' || v_oid);
+        n := n + 1;
+    END LOOP;
+    RETURN n;
 END $fn$;
 
 -- User tables that could be managed, for "init --all" and "ddl".

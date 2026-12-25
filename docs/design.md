@@ -122,7 +122,10 @@ can come back on one node only.
 
 The tombstone key is the primary key as jsonb. A `timestamptz` key is rendered
 in UTC, because the apply worker and a client session may run with different
-`TimeZone` settings (t05g found a mismatch before this). Key types are limited
+`TimeZone` settings (t05g found a mismatch before this). The generated trigger
+functions also pin `TimeZone`, `DateStyle`, `IntervalStyle`,
+`extra_float_digits` and `bytea_output`, so no other key type follows the
+session either (7.14). Key types are limited
 to built-in scalar types and enums (no float, json, arrays, composite or
 extension types) so that the jsonb form is exact and comparable inside
 functions whose `search_path` is pinned.
@@ -137,7 +140,10 @@ by a column are not touched.
 **DDL** is not replicated by logical replication. `pgduet ddl` runs the same SQL
 on A, then on B, each in one transaction, then regenerates the triggers and
 registers new tables that have a primary key. If B fails, the CLI exits with
-status 3 and says that the schemas now differ (t11). Between the two steps,
+status 3 and says that the schemas now differ (t11). If the SQL worked on both
+nodes and the triggers could not be regenerated, it exits with status 1 and says
+so. A managed table that the SQL dropped is removed from `pgduet.managed` along
+with its generated functions (7.16). Between the two steps,
 changes to an altered table cannot be applied on the node that does not have the
 new column yet; its apply worker retries until the DDL arrives.
 
@@ -164,6 +170,9 @@ With data on both sides `init` refuses unless `--assume-synced` is given.
 | 7.11 | t10 | The CLI exited with 3 (reserved for "ddl applied on one node only") whenever psql reported an SQL error | psql failures map to exit status 1 |
 | 7.12 | t09 (test bug) | A wait helper evaluated its condition once instead of polling | rewritten as a function |
 | 7.13 | t07(e), about 1 run in 10; t04c every time | **Insert stamped before a delete of the same key commits.** The local INSERT trigger takes the birth time, then the row reaches the unique index. A delete of the key that commits in between (another local session, or the peer's delete applied here) leaves a tombstone newer than the row's birth. This node keeps the row; the other node drops the insert as `insert_dead`. One key stayed on one node only. Earlier versions of this document described the cross-node variant as not found; it needs no long transaction, only two writers on one key within a few milliseconds. | Two parts, neither of which holds a lock per new key. (1) Before stamping, the local INSERT trigger takes `FOR KEY SHARE` on any row that already holds the key. If another session is deleting that row, the insert waits for it, then reads the clock and the tombstones with a fresh snapshot, so the new row is born after that tombstone; a live row stays locked against deletion until the inserting transaction ends (the insert then meets it in the unique index, as without pgduet). This is a row lock, kept in the row itself, not in shared memory. (2) A row that was inserted and deleted by replication while the local insert was on its way to the index cannot be seen by (1). An AFTER INSERT trigger (`zzz_pgduet_born_check`) therefore looks at the tombstones once more: by then any earlier delete of the key has committed (the insert waited for it in the unique index) and any later one waits for this transaction and goes through the apply trigger. If a tombstone at or after the row's birth is found, the row has already lost on the other node by the conflict rules, so it is deleted here too and logged as `insert_dead` / `discarded_local` with the full row. t04c (a) and (b) fail without these and pass with them. **First attempt, withdrawn:** a per-key advisory lock held to commit by inserts, deletes and incoming tombstones. It closed the race, but a transaction inserting or deleting many rows took one lock per row and failed with "out of shared memory" (100,000 rows with default settings; found on two VMs, scenarios s4 and s6). t04c (c) now runs a 150,000-row insert and a 75,000-row delete in single transactions. **Cost:** one extra index lookup and one AFTER trigger per inserted row. An `INSERT ... ON CONFLICT DO NOTHING` that meets an existing row keeps it locked against deletion until the transaction ends. In the cross-node race the inserting session sees its INSERT succeed, but the row is gone when the transaction ends (same outcome as on the other node). Isolation levels above READ COMMITTED take their snapshot before the wait and are not covered. |
+| 7.14 | review, t05(i) | Tombstone keys of type `bytea`, `interval` or a domain over `timestamptz` were written in the format of the client session (`bytea_output`, `IntervalStyle`, `TimeZone`). The apply worker looked for another text, found no tombstone and let an old delete remove the row that was inserted after it, on one node only and without a log entry. | The generated functions pin the output settings that `verify` uses. The keys of a session with default settings and `TimeZone` UTC do not change; a tombstone written earlier in another form no longer matches, hence the upgrade with both nodes caught up. **Cost:** five more settings to enter and leave per trigger call. 50,000 rows in one statement, 7 paired runs, `postgres:16` in Docker on a laptop busy with other work, medians without and with them: UPDATE 277 and 343 ms, DELETE 541 and 623 ms, INSERT (two triggers) 1247 and 1501 ms. That is 1.3 to 1.6 µs per row for UPDATE and DELETE and about 5 µs for INSERT; the INSERT figures are rough, four of the 14 runs stalled for 4 to 23 s with and without the settings. |
+| 7.15 | review, t04b(d) | The rebuilt copy of a large array (7.4) goes through its text form. For an enum or another type outside `pg_catalog` the generated cast named the type without its schema and the UPDATE failed; a session with `extra_float_digits = 0` rounded float arrays, and `DateStyle = 'SQL, YMD'` made the cast of a date array fail. | `refresh_table` runs with the same `search_path` as the code it generates, so the type is named with its schema; the settings of 7.14 make the text form exact |
+| 7.16 | review, t11 | `DROP TABLE` of a managed table left its OID in `pgduet.managed`. Regeneration, `upgrade`, `verify` and `teardown` then failed for the whole pair. | `pgduet.forget_dropped()` removes such rows and the generated functions; `init`, `ddl`, `upgrade` and `teardown` call it first. Only the OID is known by then, so a table created again under the same name cannot be recognised: `ddl` and `upgrade` list the unmanaged tables instead |
 
 ## 8. Alternatives considered and dropped
 
@@ -214,5 +223,8 @@ With data on both sides `init` refuses unless `--assume-synced` is given.
 - A node whose clock runs behind loses concurrent conflicts; keep NTP running.
 - DDL goes through `pgduet ddl` only; a failure on the second node leaves the
   schemas different until fixed by hand.
+- A change to a table that the receiving node has already dropped stops its
+  apply worker. Stop writes to the table and run `pgduet wait` before the drop
+  ([operations](operations.md#drop-a-managed-table)).
 - Only tested with `READ COMMITTED`. PostgreSQL 16 to 19 in containers; the
   two-VM scenarios on 16 only ([versions.md](versions.md)).

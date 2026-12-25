@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# What the CLI hands to psql, checked with a stand-in for psql: no server needed.
+set -eu
+cd "$(dirname "$0")/.."
+work=$(mktemp -d)
+trap 'rm -f "$work/psql" "$work/args" "$work/sql"; rmdir "$work"' EXIT
+cat > "$work/psql" <<'STUB'
+#!/usr/bin/env bash
+sql=$(cat)
+printf '%s\n' "$*" >> "$STUB_DIR/args"
+printf '%s\n' "$sql" >> "$STUB_DIR/sql"
+case "$sql" in *"SELECT pgduet.refresh_table("*) [ "${STUB_REFRESH:-ok}" = ok ] || exit 3 ;; esac
+STUB
+chmod +x "$work/psql"
+export STUB_DIR="$work" PGDUET_PSQL="$work/psql"
+bad() { printf '%s\n' "$1" >&2; exit 1; }
+same() { [ "$1" = "$2" ] || bad "$3: expected [$2], got [$1]"; }
+
+# ddl: the SQL is in on both nodes, but the triggers could not be regenerated
+export PGDUET_A_DSN=host=a PGDUET_B_DSN=host=b
+bin/pgduet ddl "SELECT 1" 2>/dev/null || bad "ddl must succeed when every step does"
+if out=$(STUB_REFRESH=fail bin/pgduet ddl "SELECT 1" 2>&1); then bad "ddl must not exit 0 when trigger regeneration failed"; else rc=$?; fi
+same "$rc" 1 "exit status of ddl after a failed regeneration"
+case "$out" in *"do not run it again"*) ;; *) bad "ddl must say that the SQL itself is in place: $out" ;; esac
+
+# The functions of the CLI without running a command.
+eval "$(sed '$d' bin/pgduet)"
+
+# the password of the peer connection string travels on stdin, never as an argument
+: > "$work/args"; : > "$work/sql"
+export PGDUET_A_PEER_DSN="host=a user=duet password='s3cr3t \\'q\\\\'"
+export PGDUET_B_PEER_DSN="postgresql://duet:s3cr3t@b/app"
+create_subscription b false
+create_subscription a true
+if grep -q s3cr3t "$work/args"; then bad "the peer password is on the psql command line"; fi
+grep -q 's3cr3t' "$work/sql" || bad "the connection string never reached psql"
+# psql reads \\ and \' inside single quotes as \ and '
+grep -Fq "\\set conn 'host=a user=duet password=\\'s3cr3t \\\\\\'q\\\\\\\\\\' connect_timeout=10" "$work/sql" ||
+    bad "wrong quoting: $(grep set "$work/sql")"
+same "$(psql_quoted $'a\nb')" "'a\\nb'" "a line break must stay inside the quoted argument"
+
+# connection string defaults: both forms libpq accepts, without overriding the user
+more='connect_timeout=10 keepalives_idle=30 keepalives_interval=10 keepalives_count=3'
+name='application_name=pgduet_sub'
+rest="${more#* }"
+more_uri="$(printf '%s' "$more" | tr ' ' '&')"
+rest_uri="$(printf '%s' "$rest" | tr ' ' '&')"
+same "$(sub_conn 'host=b user=u')" "host=b user=u $more $name" "key=value form"
+same "$(sub_conn 'host=b connect_timeout=3')" "host=b connect_timeout=3 $rest $name" "key=value form with a timeout"
+same "$(sub_conn 'postgresql://u:p@b/app')" "postgresql://u:p@b/app?$more_uri&$name" "URI"
+same "$(sub_conn 'postgres://b?')" "postgres://b?$more_uri&$name" "URI with an empty parameter list"
+same "$(sub_conn 'postgres://u:p?x@b/app')" "postgres://u:p?x@b/app?$more_uri&$name" "URI with a question mark in the password"
+same "$(sub_conn 'postgres://b/app?user=u@x')" "postgres://b/app?user=u@x&$more_uri&$name" "URI with an @ in a parameter"
+same "$(sub_conn 'postgres://b/app?sslmode=require&connect_timeout=3')" \
+     "postgres://b/app?sslmode=require&connect_timeout=3&$rest_uri&$name" "URI with parameters"
+same "$(dsn_has_password 'postgresql://u@b/app?sslmode=require&password=x')" t "password as a URI parameter"
+same "$(dsn_has_password 'postgresql://u@b/app?sslpassword=x')" f "sslpassword is not the login password"
+echo "offline psql hand-over checks passed"

@@ -152,7 +152,37 @@ bin/pgduet verify --diff --fk
 bin/pgduet purge --dry-run --tombstones '30 days' --conflicts '90 days'
 ```
 
-한 번에 한 운영자만 구성을 변경합니다. DDL은 한쪽만 성공할 수 있으므로 종료 코드 3이면 양쪽 스키마를 비교한 뒤 재시도합니다. 기존 설치에도 SQL 보존 기간 검사를 적용하려면 양쪽을 백업한 뒤 점검 시간에 `bin/pgduet upgrade`로 SQL 객체를 갱신합니다.
+한 번에 한 운영자만 구성을 변경합니다. DDL은 한쪽만 성공할 수 있으므로 종료 코드 3이면 양쪽 스키마를 비교한 뒤 재시도합니다. 종료 코드 1이면 메시지를 확인합니다. A에서 실패해 아무것도 바뀌지 않았거나, SQL은 양쪽에 적용됐지만 트리거를 다시 만들지 못한 경우입니다. 후자라면 같은 SQL을 다시 실행하지 말고 원인을 해결한 뒤 `bin/pgduet upgrade`를 실행합니다. 기존 설치에도 SQL 보존 기간 검사를 적용하려면 양쪽을 백업한 뒤 점검 시간에 `bin/pgduet upgrade`로 SQL 객체를 갱신합니다.
+
+## 관리 테이블 삭제
+
+받는 노드에서 이미 지운 테이블의 변경이 도착하면 적용 워커가 멈추고 스스로 회복하지 못합니다.
+따라서 삭제하는 동안 그 테이블의 변경이 전송 중이면 안 됩니다.
+
+1. 두 노드에서 해당 테이블에 대한 쓰기를 멈추고 진행 중인 트랜잭션이 끝나기를 기다립니다.
+2. CLI로 테이블을 지웁니다. pgduet의 관리 목록에서도 함께 빠집니다.
+
+   ```sh
+   bin/pgduet wait --timeout 60
+   bin/pgduet ddl "DROP TABLE old_events"
+   bin/pgduet wait --timeout 60
+   bin/pgduet check
+   ```
+
+양쪽에서 `psql`로 직접 지웠다면 `check`에 `*_subscription`, `*_publication`, `*_triggers`가
+나타납니다. `bin/pgduet upgrade`를 실행하면 정리됩니다. 이전 버전의 `pgduet ddl`로 테이블을
+지운 설치도 같은 상태이며 같은 방법으로 복구합니다. 그전에는 `verify`를 실행할 수 없으므로
+양쪽이 따라잡았는지는 `bin/pgduet wait`로 확인합니다.
+
+같은 이름으로 테이블을 다시 만들었다면 새 테이블은 복제되지 않으며, `check`는 이 테이블을
+모르므로 정상으로 나옵니다. 그래서 `upgrade`는 관리하지 않는 테이블의 목록을 보여 줍니다.
+복제할 테이블은 양쪽의 행을 똑같이 맞춘 뒤 `bin/pgduet add-table`로 추가하세요.
+
+한 노드의 서버 로그에 `logical replication target relation "public.old_events" does not exist`가
+반복되면 삭제 뒤에 변경이 도착한 것입니다. 그 노드에서 `psql`로 테이블을 다시 만드세요.
+예전 열에 `pgduet_ts timestamptz, pgduet_node smallint, pgduet_born timestamptz`를 더해야 합니다.
+그러면 워커가 남은 변경을 건너뜁니다. `bin/pgduet wait`를 실행한 뒤 그 테이블을 지우고
+`bin/pgduet check`로 확인합니다.
 
 ## 기존 설치 업그레이드
 
@@ -160,7 +190,11 @@ pgduet의 SQL 함수와 테이블별 트리거를 갱신하는 절차입니다. 
 메이저 버전 변경에는 [별도 절차](versions.md)가 필요합니다. 기존 설치에서
 [대량 삽입](../test/results/insert-plan.md#한국어)과
 [대량 삭제](../test/results/tombstone-plan.md#한국어) 중에 발생하는 반복 조회 문제를
-해결하려면 새 SQL을 적용해 기존 트리거도 다시 만드세요.
+해결하려면 새 SQL을 적용해 기존 트리거도 다시 만드세요. 기본 키가 `bytea`나 `interval`,
+`timestamptz` 기반 도메인이거나 열거형, 확장 타입, 실수의 큰 배열을 저장하는 경우에도
+업그레이드가 필요합니다([변경 내역](../CHANGELOG.md)). 이전 버전이 다른 표기로 남긴 이런 키의
+삭제 표식은 업그레이드 뒤에 일치하지 않습니다. 아래 절차대로 쓰기를 멈추고 양쪽이 따라잡은
+상태라면 그 표식이 필요한 이전 삭제가 전송 중에 남아 있지 않습니다.
 
 1. 양쪽을 독립적으로 백업하고 복원을 확인합니다. DSN이 가리키는 서버, 데이터베이스,
    권한, 노드 번호를 확인합니다. 기존 CLI와 SQL 리비전을 기록하고 새 파일을 함께

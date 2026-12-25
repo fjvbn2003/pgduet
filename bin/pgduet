@@ -52,6 +52,8 @@ Commands
   ddl         run the same SQL on node A, then on node B
                 "SQL" | -f FILE    statements to run (each node in one transaction)
                 --no-register      do not start managing tables the SQL created
+                A managed table that the SQL drops is no longer managed. Before a
+                DROP TABLE stop writing to that table and run "pgduet wait".
   add-table   start managing an existing table (must exist, empty or identical, on both)
                 TABLE
   purge       delete tombstones (and conflict log rows) past their retention
@@ -69,13 +71,18 @@ Configuration (environment, or KEY=VALUE lines in --config FILE / ./pgduet.conf)
   PGDUET_A_DSN, PGDUET_B_DSN            how this tool connects to node A / node B
   PGDUET_A_PEER_DSN, PGDUET_B_PEER_DSN  how the OTHER node connects to A / B
                                         (default: same as the DSN above)
+                                        key=value or postgresql:// form
   PGDUET_PSQL, PGDUET_PG_DUMP           client commands (default: psql, pg_dump)
 Passwords: use PGPASSFILE / ~/.pgpass. Do not put them on the command line.
+A password in a PEER_DSN reaches psql on standard input. One in PGDUET_A_DSN or
+PGDUET_B_DSN is a psql argument that other local users can see: keep it out.
 
 PostgreSQL 16 or later on both nodes; the two nodes may run different major
 versions (docs/versions.md). init refuses older servers.
 
 Exit status: 0 ok, 1 error, 2 verify found a difference, 3 ddl or upgrade confirmed on A only.
+ddl also exits 1 when the SQL is in place on both nodes but a later step, such as
+regenerating the triggers, failed; the message says so.
 EOF
 }
 
@@ -197,6 +204,7 @@ dsn_user() {
 dsn_has_password() {
     case "$1" in
         postgres://*:*@*|postgresql://*:*@*) printf t; return ;;
+        postgres://*[?\&]password=[!\&]*|postgresql://*[?\&]password=[!\&]*) printf t; return ;;
     esac
     if grep -Eq "(^|[[:space:]])password[[:space:]]*=[[:space:]]*('[^']+'|[^[:space:]']+)" <<< "$1"; then
         printf t
@@ -352,6 +360,8 @@ install_sql() {
     q "$node" -1 < "$SQL_FILE" >/dev/null
     q "$node" -v n="$(node_num "$node")" <<'EOF' >/dev/null
 SELECT pgduet.set_node(:'n'::int);
+-- a plain teardown keeps the list of tables; some may have been dropped since
+SELECT pgduet.forget_dropped();
 EOF
 }
 
@@ -432,15 +442,35 @@ EOF
     done
 }
 
-# The subscription's connection string: the peer's DSN, plus a connect timeout
-# and TCP keepalives unless the DSN sets them. A worker establishing the
-# connection can still wait on the kernel for longer (docs/scenarios.md, s2).
+# The subscription's connection string: the peer's DSN (key=value or URI form),
+# plus a connect timeout and TCP keepalives unless the DSN sets them. A worker
+# establishing the connection can still wait on the kernel for longer
+# (docs/scenarios.md, s2).
 sub_conn() {
-    local c="$1" kv
-    for kv in connect_timeout=10 keepalives_idle=30 keepalives_interval=10 keepalives_count=3; do
-        grep -Eq "(^|[[:space:]])${kv%%=*}[[:space:]]*=" <<< "$c" || c="$c $kv"
+    local c="$1" kv sep=" " before='(^|[[:space:]])' tail
+    case "$c" in
+        postgres://*|postgresql://*)
+            before='[?&]'
+            # user:password@ may hold a bare "?"; it does not start the parameters
+            tail="${c#*://}"
+            case "${tail%%/*}" in *@*) tail="${tail#*@}" ;; esac
+            case "$tail" in *\?|*\&) sep="" ;; *\?*) sep="&" ;; *) sep="?" ;; esac ;;
+    esac
+    for kv in connect_timeout=10 keepalives_idle=30 keepalives_interval=10 keepalives_count=3 application_name=pgduet_sub; do
+        # the last application_name wins, so ours is always added
+        if [ "${kv%%=*}" = application_name ] || ! grep -Eq "$before${kv%%=*}[[:space:]]*=" <<< "$c"; then
+            c="$c$sep$kv"
+            [ "$sep" = " " ] || sep="&"
+        fi
     done
-    printf '%s application_name=pgduet_sub' "$c"
+    printf '%s' "$c"
+}
+
+# A value as a single-quoted argument of a psql meta-command. Used for the one
+# value that can hold a password: "psql -v" would show it to every local user in
+# the process list.
+psql_quoted() {
+    printf "'%s'" "$(printf '%s\n' "$1" | LC_ALL=C sed -e 's/\\/\\\\/g' -e "s/'/\\\\'/g" -e '$!s/$/\\n/' | tr -d '\n')"
 }
 
 # streaming = off is spelled out because its default differs by version (off up
@@ -451,7 +481,8 @@ create_subscription() {
     # $1 = node that subscribes, $2 = copy_data (true|false)
     local node="$1" copy="$2" peer
     peer="$(other "$node")"
-    q "$node" -v conn="$(sub_conn "$(peer_dsn_of "$peer")")" -v copy="$copy" <<'EOF' >/dev/null
+    q "$node" -v copy="$copy" <<EOF >/dev/null
+\\set conn $(psql_quoted "$(sub_conn "$(peer_dsn_of "$peer")")")
 CREATE SUBSCRIPTION pgduet_sub CONNECTION :'conn'
     PUBLICATION pgduet_pub, pgduet_pub_meta
     WITH (origin = none, copy_data = :copy, streaming = off);
@@ -1166,6 +1197,38 @@ refresh_subscriptions() {
     done
 }
 
+# Drop what is left of tables that no longer exist. The function is missing in an
+# installation from before it was added, until "pgduet upgrade".
+forget_dropped_sql() {
+    cat <<'EOF'
+SELECT to_regprocedure('pgduet.forget_dropped()') IS NOT NULL AS can_forget \gset
+\if :can_forget
+SELECT pgduet.forget_dropped();
+\endif
+EOF
+}
+
+# Prints the nodes on which a managed table no longer exists.
+nodes_with_dropped() {
+    local n
+    for n in a b; do
+        [ "$(q "$n" <<'EOF'
+SELECT EXISTS (SELECT FROM pgduet.managed m WHERE NOT EXISTS (SELECT FROM pg_class c WHERE c.oid = m.rel::oid));
+EOF
+)" != t ] || printf '%s ' "$n"
+    done
+}
+
+# Only the OID of a dropped table is known, not its name. If it was created
+# again, the new table is not replicated and check does not know about it.
+warn_unmanaged() {
+    local n list
+    for n in "$@"; do
+        list="$(echo "SELECT string_agg(qname, ', ') FROM pgduet.candidate_tables() WHERE NOT managed;" | q "$n")" || list="(cannot be listed)"
+        [ -z "$list" ] || warn "node $n: a managed table was dropped. These tables are NOT managed and NOT replicated: $list. If one of them was dropped and created again, compare its rows on both nodes and run 'pgduet add-table'"
+    done
+}
+
 cmd_ddl() {
     local sql="" file="" register=1
     while [ $# -gt 0 ]; do
@@ -1183,8 +1246,10 @@ cmd_ddl() {
     fi
     [ -n "$sql" ] || die "ddl: nothing to run"
 
+    # A managed table that the SQL drops and creates again is a new table under
+    # a known name, so the OID is part of the comparison.
     local before after t new=""
-    before="$(echo "SELECT qname FROM pgduet.candidate_tables();" | q a)"
+    before="$(echo "SELECT qname || '#' || qname::regclass::oid FROM pgduet.candidate_tables();" | q a)"
 
     info "node A: running"
     if ! printf '%s\n' "$sql" | q a -1 >/dev/null; then
@@ -1200,15 +1265,18 @@ cmd_ddl() {
 
     # the generated triggers list some columns by name (large values are
     # rebuilt on update), so regenerate them after any schema change
-    local nd
+    local nd stale="" dropped
+    dropped="$(nodes_with_dropped)"
     for nd in a b; do
-        echo "SELECT pgduet.refresh_table(rel) FROM pgduet.managed;" | q "$nd" >/dev/null \
-            || warn "node $nd: could not regenerate the pgduet triggers; run 'pgduet upgrade'"
+        { forget_dropped_sql; echo "SELECT pgduet.refresh_table(rel) FROM pgduet.managed;"; } | q "$nd" >/dev/null || {
+            warn "node $nd: could not regenerate the pgduet triggers"
+            stale="$stale $nd"
+        }
     done
 
-    after="$(echo "SELECT qname FROM pgduet.candidate_tables() WHERE NOT managed;" | q a)"
+    after="$(echo "SELECT qname || '#' || qname::regclass::oid FROM pgduet.candidate_tables() WHERE NOT managed;" | q a)"
     for t in $after; do
-        case " $(echo $before) " in *" $t "*) ;; *) new="$new $t" ;; esac
+        case " $(echo $before) " in *" $t "*) ;; *) new="$new ${t%#*}" ;; esac
     done
     if [ "$register" = 1 ] && [ -n "$new" ]; then
         local registered=0 haspk
@@ -1230,6 +1298,9 @@ EOF
         done
         [ "$registered" = 0 ] || refresh_subscriptions
     fi
+    # shellcheck disable=SC2086
+    warn_unmanaged $dropped
+    [ -z "$stale" ] || die "the SQL is in place on both nodes (do not run it again), but the triggers of the managed tables are out of date on node$stale. Fix the cause reported above, then run 'pgduet upgrade'"
     info "done on both nodes"
 }
 
@@ -1315,8 +1386,9 @@ BEGIN
 END $guard$;
 EOF
         cat "$SQL_FILE" || return 1
+        echo
+        forget_dropped_sql
         cat <<'EOF'
-
 SELECT pgduet.refresh_table(rel) FROM pgduet.managed;
 SELECT pgduet.ensure_publications();
 COMMIT;
@@ -1339,6 +1411,8 @@ cmd_upgrade() {
         info "preview only: checked both targets. SQL and trigger regeneration have not run"
         return 0
     fi
+    local dropped
+    dropped="$(nodes_with_dropped)"
     upgrade_node a || die "upgrade: cannot confirm commit on A. B was not attempted. Inspect A before retrying"
     info "node a: upgrade committed"
     if ! upgrade_node b; then
@@ -1346,6 +1420,8 @@ cmd_upgrade() {
         exit 3
     fi
     info "node b: upgrade committed"
+    # shellcheck disable=SC2086
+    warn_unmanaged $dropped
 }
 
 cmd_teardown() {
@@ -1398,11 +1474,13 @@ EOF
         if [ "$(echo "SELECT to_regnamespace('pgduet') IS NOT NULL;" | q "$n")" != t ]; then
             continue
         fi
-        q "$n" -v drop="$purge" -1 <<'EOF' >/dev/null
+        { forget_dropped_sql; cat <<'EOF'
 DROP PUBLICATION IF EXISTS pgduet_pub;
 DROP PUBLICATION IF EXISTS pgduet_pub_meta;
-SELECT pgduet.remove_table(rel, :'drop' = '1', false) FROM pgduet.managed;
+SELECT pgduet.remove_table(rel, :'drop' = '1', false) FROM pgduet.managed
+WHERE EXISTS (SELECT FROM pg_class c WHERE c.oid = rel::oid);
 EOF
+        } | q "$n" -v drop="$purge" -1 >/dev/null
         if [ "$purge" = 1 ]; then
             echo "DROP SCHEMA pgduet CASCADE;" | q "$n" >/dev/null
         fi

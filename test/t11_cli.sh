@@ -48,12 +48,61 @@ heal
 converged "insert conflict on a table that got a new column"
 both "SELECT added FROM t3 WHERE id = 900" 2 "the winner's value of the new column is on both nodes"
 
+# dropping a managed table leaves nothing of it behind
+stale="SELECT count(*) FROM pgduet.managed m WHERE NOT EXISTS (SELECT 1 FROM pg_class c WHERE c.oid = m.rel)"
+orphans="SELECT count(*) FROM pg_proc p WHERE p.pronamespace = 'pgduet'::regnamespace AND p.proname ~ '^[lax]_[0-9]+\$'
+         AND NOT EXISTS (SELECT 1 FROM pg_class c WHERE c.oid = substr(p.proname, 3)::oid)"
+healthy() { pgduet check | grep -qx HEALTHY; }
+pgduet ddl "CREATE TABLE gone (id int PRIMARY KEY, v text); CREATE TABLE gone2 (id int PRIMARY KEY)" 2>/dev/null
+sa "INSERT INTO gone VALUES (1, 'x')" >/dev/null
+converged "before the drop"
+out="$(pgduet ddl "DROP TABLE gone" 2>&1)"; rc=$?
+eq "$rc" 0 "ddl drops a managed table"
+both "$stale" 0 "the dropped table is no longer managed"
+both "$orphans" 0 "and its trigger functions are gone"
+if wait_until 10 healthy; then pass "check is healthy after the drop"; else fail "check after the drop: $(pgduet check)"; fi
+converged "after the drop"
+out="$(pgduet ddl "ALTER TABLE t3 ADD COLUMN big text" 2>&1)"; rc=$?
+eq "$rc" 0 "ddl still works after the drop"
+both "SELECT prosrc LIKE '%NEW.big%' FROM pg_proc WHERE proname = 'l_' || 't3'::regclass::oid" t "and regenerates the triggers of the other tables"
+
+# dropped and created again by one ddl: a new table under a known name
+out="$(pgduet ddl "DROP TABLE gone2; CREATE TABLE gone2 (id int PRIMARY KEY, v text)" 2>&1)"; rc=$?
+eq "$rc" 0 "ddl drops and recreates a managed table"
+both "SELECT count(*) FROM pgduet.managed WHERE rel = 'gone2'::regclass" 1 "the recreated table is managed"
+sa "INSERT INTO gone2 VALUES (1, 'x')" >/dev/null
+converged "rows of the recreated table"
+both "SELECT count(*) FROM gone2" 1 "and it is replicated"
+out="$(pgduet ddl "SELECT pgduet.remove_table('gone2')" 2>&1)"; rc=$?
+eq "$rc" 0 "ddl can run remove_table"
+both "SELECT count(*) FROM pgduet.managed WHERE rel = 'gone2'::regclass" 0 "ddl does not take back a table that remove_table released"
+pgduet add-table gone2 2>/dev/null
+out="$(pgduet ddl --no-register "DROP TABLE gone2; CREATE TABLE gone2 (id int PRIMARY KEY, v text)" 2>&1)"
+case "$out" in *"NOT replicated:"*public.gone2*) pass "ddl --no-register says that the recreated table is not replicated" ;; *) fail "ddl --no-register says that the recreated table is not replicated: $out" ;; esac
+pgduet add-table gone2 2>/dev/null
+
+# regeneration that cannot work must not look like success
+out="$(pgduet ddl "ALTER TABLE gone2 DROP CONSTRAINT gone2_pkey" 2>&1)"; rc=$?
+eq "$rc" 1 "ddl exits 1 when the triggers cannot be regenerated"
+case "$out" in *"do not run it again"*) pass "and says that the SQL itself is in place" ;; *) fail "and says that the SQL itself is in place: $out" ;; esac
+out="$(pgduet ddl "ALTER TABLE gone2 ADD PRIMARY KEY (id)" 2>&1)"; rc=$?
+eq "$rc" 0 "a later ddl that removes the cause regenerates them"
+
+# a table dropped and created again behind pgduet's back (or by an older ddl):
+# upgrade cleans up, and must not let the healthy check hide the new table
+sboth "DROP TABLE gone2; CREATE TABLE gone2 (id int PRIMARY KEY)"
 out="$(pgduet upgrade 2>&1)"; rc=$?
 eq "$rc" 0 "upgrade reinstalls the SQL objects"
+both "$stale" 0 "upgrade forgets a table that was dropped without pgduet"
+case "$out" in *"NOT replicated:"*public.gone2*) pass "and names the table that took its place" ;; *) fail "and names the table that took its place: $out" ;; esac
+if wait_until 10 healthy; then pass "check is healthy after the upgrade"; else fail "check after the upgrade: $(pgduet check)"; fi
 sa "UPDATE t3 SET v = 'after-upgrade' WHERE id = 900" >/dev/null
 converged "after upgrade"
 
 nman="$(sa "SELECT count(*) FROM pgduet.managed")"
+# one more table, gone by the time of the teardown
+pgduet ddl "CREATE TABLE gone3 (id int PRIMARY KEY)" 2>/dev/null
+sboth "DROP TABLE gone3"
 out="$(pgduet teardown --yes 2>&1)"; rc=$?
 eq "$rc" 0 "teardown succeeds"
 both "SELECT count(*) FROM pg_subscription WHERE subname = 'pgduet_sub'" 0 "no subscription left"
@@ -66,4 +115,43 @@ out="$(pgduet teardown --yes --purge 2>&1)"; rc=$?
 eq "$rc" 0 "teardown --purge succeeds"
 both "SELECT count(*) FROM information_schema.columns WHERE column_name LIKE 'pgduet\\_%'" 0 "teardown --purge drops the columns"
 both "SELECT to_regnamespace('pgduet') IS NULL" t "teardown --purge drops the schema"
+
+# a plain teardown keeps the list of tables; init must cope with one dropped since
+sboth "CREATE TABLE torn (id int PRIMARY KEY); CREATE TABLE torn2 (id int PRIMARY KEY)"
+{ pgduet init --tables torn,torn2 && pgduet teardown --yes; } >/dev/null 2>&1 || fail "init and teardown of two tables"
+sboth "DROP TABLE torn2"
+out="$(pgduet init --tables torn 2>&1)"; rc=$?
+eq "$rc" 0 "init works after a teardown and a dropped table"
+if wait_until 10 healthy; then pass "check is healthy after that init"; else fail "check after that init: $(pgduet check)"; fi
+pgduet teardown --yes --purge >/dev/null 2>&1 || fail "teardown after that init"
+sboth "DROP TABLE torn"
+
+# connection strings in URI form, a password that needs quoting, and none of it
+# on the psql command line
+if [ "$PGDUET_MODE" = docker ]; then
+    sboth "CREATE TABLE uri_t (id int PRIMARY KEY, v text);
+           CREATE ROLE uri_peer SUPERUSER LOGIN REPLICATION PASSWORD \$pw\$p'\\ w\$pw\$"
+    wrap="$(mktemp -d)"
+    cat > "$wrap/psql" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$WRAP_LOG"
+exec $WRAP_PSQL "$@"
+EOF
+    chmod +x "$wrap/psql"
+    out="$(WRAP_LOG="$wrap/args" WRAP_PSQL="$PGDUET_PSQL" PGDUET_PSQL="$wrap/psql" \
+           PGDUET_A_PEER_DSN="postgresql://uri_peer:p%27%5C%20w@$PA:$PORT/$DB" \
+           PGDUET_B_PEER_DSN="host=$PB port=$PORT dbname=$DB user=uri_peer password='p\\'\\\\ w'" \
+           pgduet init --tables uri_t 2>&1)"; rc=$?
+    eq "$rc" 0 "init with a URI and with a quoted password in the peer connection strings"
+    [ "$rc" = 0 ] || printf '%s\n' "$out" | sed 's/^/        /'
+    eq "$(grep -c 'connect_timeout\|password=\|p%27' "$wrap/args")" 0 "no peer connection string among the psql arguments"
+    ne "$(grep -c . "$wrap/args")" 0 "the psql arguments were recorded"
+    rm -f "$wrap/args" "$wrap/psql"; rmdir "$wrap"
+    both "SELECT subconninfo LIKE '%connect_timeout=10%application_name=pgduet_sub' FROM pg_subscription" t "both forms carry the default timeouts"
+    sa "INSERT INTO uri_t VALUES (1, 'a')" >/dev/null; sb "INSERT INTO uri_t VALUES (2, 'b')" >/dev/null
+    converged "over the URI connection"
+    both "SELECT count(*) FROM uri_t" 2 "both directions replicate"
+    pgduet teardown --yes --purge >/dev/null 2>&1 || fail "teardown after the URI setup"
+    sboth "DROP TABLE uri_t; DROP ROLE uri_peer"
+fi
 finish

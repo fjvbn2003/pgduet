@@ -41,4 +41,19 @@ sa "UPDATE t12 SET small = 'plain2' WHERE id = 4" >/dev/null
 note "WAL written by one update of a row carrying ~90 kB of large values (22 kB text, 22 kB jsonb, 45 kB array): $(sa "SELECT pg_size_pretty(pg_wal_lsn_diff(pg_current_wal_lsn(), '$la'))")"
 converged "update of a small column without a conflict"
 both "SELECT small FROM t12 WHERE id = 4" plain2 "(c) the plain updates arrived"
+
+# (d) Array columns are rebuilt through their text form. That must work for a
+#     type outside pg_catalog and must not depend on the session's settings.
+pgduet ddl "CREATE TYPE mood AS ENUM ('ok', 'sad');
+            CREATE TABLE t12a (id int PRIMARY KEY, n int, moods mood[], f4 float4[], f8 float8[], days date[])" 2>/dev/null
+sa "INSERT INTO t12a SELECT 1, 0, array_agg(CASE WHEN random() < 0.5 THEN 'ok' ELSE 'sad' END::mood), array_agg(random()::float4),
+           array_agg(random()), array_agg(date '2026-01-02' + (random() * 9000)::int) FROM generate_series(1, 3000);
+    CREATE TABLE t12a_before AS SELECT * FROM t12a" >/dev/null
+sa "UPDATE t12a SET moods = moods || 'ok'::mood" >/dev/null 2>&1; eq "$?" 0 "(d) a large array of an enum can be updated"
+sa "SET extra_float_digits = 0; SET DateStyle = 'SQL, YMD'; UPDATE t12a SET n = 1" >/dev/null 2>&1
+eq "$?" 0 "(d) a session with another DateStyle can update a row with a large date array"
+eq "$(sa "SELECT t.n = 1 AND t.f4 = b.f4 AND t.f8 = b.f8 AND t.days = b.days FROM t12a t, t12a_before b")" t \
+    "(d) updating another column leaves float and date arrays exactly as they were"
+sa "DROP TABLE t12a_before" >/dev/null
+converged "large arrays"
 finish
