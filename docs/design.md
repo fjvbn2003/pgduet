@@ -197,6 +197,8 @@ With data on both sides `init` refuses unless `--assume-synced` is given.
   documented instead.
 - **A daemon that watches and repairs.** Rejected by the no-daemon constraint;
   `pgduet verify --diff` reports differences instead of repairing them.
+  `pgduet serve` (section 10) runs all the time but only reads. Replication and
+  every other command work without it.
 
 ## 9. Known limitations
 
@@ -228,3 +230,30 @@ With data on both sides `init` refuses unless `--assume-synced` is given.
   ([operations](operations.md#drop-a-managed-table)).
 - Only tested with `READ COMMITTED`. PostgreSQL 16 to 19 in containers; the
   two-VM scenarios on 16 only ([versions.md](versions.md)).
+
+## 10. Health checks for a load balancer
+
+`pgduet serve` answers HTTP checks about one node ([routing.md](routing.md)).
+
+**What the balancer is told.** `/writer` depends only on what is true on the node
+itself. A pair in which replication is broken still has two servers that accept
+writes. Both see the fault, so taking a node out for it would take both out. Lag,
+a missing slot or a stopped worker therefore appear only under `/health`. The
+exceptions are a node without a subscription and a node with a table still being
+copied: its database answers, but its data is missing or incomplete. Both states
+occur during a rebuild.
+
+**No waiting for a returning node.** `/writer` does not hold a node back until it
+has caught up. That would need the peer's answer, and after a power loss at both
+sites each node would wait for the other one, for good if replication is broken.
+The balancer has to keep the clients where they are instead. The HAProxy example
+does that with a stick table.
+
+**Why a Python file.** bash cannot listen on a port. A one-line loop around `nc`
+depends on which of several incompatible `nc` programs is installed, serves one
+connection at a time and has no time limit. systemd socket activation would start
+one database session per request, and it is not available everywhere. A server in
+the Python standard library needs no package that is not on a current Linux server.
+`lib/serve.py` contains no SQL. It runs `pgduet check --node` and `pgduet check`, so
+the rules stay in one place and a person can run the same check by hand. Without
+Python every other command works as before.

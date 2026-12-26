@@ -1,0 +1,184 @@
+GitHub Actions run 51867688519, job routing, ubuntu-24.04 x86_64, commit c2039dc. Timestamps of the runner removed.
+
+== the examples and the documentation show the same text
+...........
+----------------------------------------------------------------------
+Ran 11 tests in 0.009s
+
+OK
+pgduet routing: pgduet 0.1.0, Linux x86_64, bash 5.2.21(1)-release, Python 3.12.3, docker 28.0.4, 2026-12-25T23:59:59Z
+== haproxy: which node a balancer is told to use, and where the clients are
+  | HAProxy version 2.8.30-0ubuntu0.24.04.2 2026/10/27 - https://haproxy.org/
+  | replaced: stats socket .work/haproxy.sock mode 600 level admin
+  | replaced: bind 127.0.0.1:53729
+  | replaced: server pgduet_a 127.0.0.1:56761 port 32975
+  | replaced: server pgduet_b 127.0.0.1:50305 port 54115 backup
+  ok    haproxy -c accepts haproxy.cfg
+  | Configuration file is valid
+  ok    haproxy -c accepts swapped.cfg
+  | Configuration file is valid
+  | server A 16.16 (Debian 16.16-1.pgdg13+1), B 16.16 (Debian 16.16-1.pgdg13+1), image postgres:16
+  ok    healthy pair: both nodes can take writes (after 159 ms)
+  ok    healthy pair: /health is 200 on both (after 53 ms)
+  ok    HAProxy started: the clients are on A (after 51 ms)
+  -- the replication link is cut
+  ok    /health is 503 on both (after 10927 ms)
+  | A: no: a_slot b_slot
+  ok    /writer stayed 200 on both nodes all that time
+  ok    the clients stayed on A: a 273 times
+  -- A is stopped while B lacks its last writes
+  the stop took 178 ms
+  ok    only B is offered (after 473 ms)
+  ok    new connections go to B (after 3155 ms)
+  ok    the move, counted from the start of the stop: last write accepted by a at +0 ms, first by b at +4293 ms, gap 4293 ms; new connections in between: sql:57P03 1 times, timeout 4 times
+  ok    the session that was open to A was closed after 25 ms
+  ok    the documented risk, B does not have the last two writes of A
+  -- A comes back, first without the link
+  ok    both are offered again (after 1339 ms)
+  ok    the documented limit, A is offered although it lacks the writes of B
+  ok    the link is back: /health is 200 on both (after 2971 ms)
+  ok    the clients stayed on B: b 154 times
+  ok    the pair caught up and holds the same rows
+  ok    one version of the row that changed on both sides is left
+  ok    the other version is in the conflict log of B
+  -- the planned way back to A
+  ok    the clients are on A (after 0 ms)
+  ok    the move: last write accepted by b at +0 ms, first by a at +56 ms, gap 56 ms; new connections in between: nothing
+  ok    the session that was open to B was closed after 36 ms
+  ok    B is available again and the clients stayed on A: a 137 times
+  -- A freezes
+  ok    only B is offered (after 6017 ms)
+  ok    the answer about A names the reason
+  ok    new connections go to B (after 1925 ms)
+  ok    the move, counted from the start of the freeze: last write accepted by a at +11 ms, first by b at +8138 ms, gap 8127 ms; new connections in between: closed 1 times, timeout 7 times
+  ok    the session that was open to A was closed after 8080 ms
+  ok    15 s later 3 psql processes are in the client container
+  ok    A continues: both are offered (after 2 ms)
+  ok    /health is 200 on both (after 53 ms)
+  ok    the clients stayed on B: b 140 times
+  -- HAProxy is started again while the clients are on B
+  ok    the documented limit, with the same file they go back to A (after 51 ms)
+  ok    on B again (after 0 ms)
+  ok    with the word backup moved to A they stay on B (after 51 ms)
+  ok    writes that reached A since that start
+  ok    back on A (after 0 ms)
+  -- B refuses writes
+  ok    only A is offered (after 1735 ms)
+  ok    the answer about B names the reason
+  ok    both are offered (after 1746 ms)
+  -- the application takes every connection of A
+  | the application got 34 connections, then 53300
+  ok    the documented limit, an account without reserved connections cannot look
+  ok    the account with pg_use_reserved_connections kept A in service
+  -- one application writer: the answers follow the grants of the role
+  ok    no grant: no node is offered (after 55 ms)
+  ok    the answer names the reason
+  ok    granted on A (after 1559 ms)
+  ok    revoked on A (after 1932 ms)
+  ok    granted on B (after 1883 ms)
+  ok    the pair holds the same rows
+  ok    all 1564 writes the clients saw accepted are there (2021 rows)
+  -- B is rebuilt from A
+  ok    no node is offered without pgduet (after 1 ms)
+  ok    the answer names the reason
+  ok    the empty B answers and is not offered
+  ok    both are offered after init (after 264 ms)
+  ok    with its checks disabled HAProxy kept the clients on A: a 213 times
+  ok    the rebuilt B holds the same rows
+  -- B is started as a standby
+  ok    a server in recovery is not offered
+  ok    only A is offered (after 2 ms)
+  ok    the clients stayed on A: a 24 times
+  | haproxy: [WARNING]  (5850) : Server pgduet_writer/pgduet_a is DOWN, reason: Layer7 wrong status, code: 503, info: "Service Unavailable", check duration: 0ms. 0 active and 1 backup servers left. Running on backup. 0 sessions active, 0 requeued, 0 remaining in queue.
+  | haproxy: [WARNING]  (5850) : Server pgduet_writer/pgduet_a is UP, reason: Layer7 check passed, code: 200, check duration: 0ms. 1 active and 1 backup servers online. 0 sessions requeued, 0 total in queue.
+  | haproxy: [WARNING]  (5850) : Backup Server pgduet_writer/pgduet_b is going DOWN for maintenance. 1 active and 0 backup servers left. 1 sessions active, 0 requeued, 0 remaining in queue.
+  | haproxy: [WARNING]  (5850) : Backup Server pgduet_writer/pgduet_b is UP/READY (leaving forced maintenance).
+  | haproxy: [WARNING]  (5850) : Server pgduet_writer/pgduet_a is DOWN, reason: Layer7 wrong status, code: 503, info: "Service Unavailable", check duration: 0ms. 0 active and 1 backup servers left. Running on backup. 11 sessions active, 0 requeued, 0 remaining in queue.
+  | haproxy: [WARNING]  (5850) : Server pgduet_writer/pgduet_a is UP, reason: Layer7 check passed, code: 200, check duration: 0ms. 1 active and 1 backup servers online. 0 sessions requeued, 0 total in queue.
+  | haproxy: [WARNING]  (20811) : Server pgduet_writer/pgduet_a is going DOWN for maintenance. 0 active and 1 backup servers left. Running on backup. 0 sessions active, 0 requeued, 0 remaining in queue.
+  | haproxy: [WARNING]  (20811) : Server pgduet_writer/pgduet_a is UP/READY (leaving forced maintenance).
+  | haproxy: [WARNING]  (21928) : Server pgduet_writer/pgduet_b is going DOWN for maintenance. 0 active and 1 backup servers left. Running on backup. 0 sessions active, 0 requeued, 0 remaining in queue.
+  | haproxy: [WARNING]  (21928) : Server pgduet_writer/pgduet_b is UP/READY (leaving forced maintenance).
+  | haproxy: [WARNING]  (21928) : Server pgduet_writer/pgduet_b is going DOWN for maintenance. 0 active and 1 backup servers left. Running on backup. 0 sessions active, 0 requeued, 0 remaining in queue.
+  | haproxy: [WARNING]  (21928) : Server pgduet_writer/pgduet_b is UP/READY (leaving forced maintenance).
+  | serve A: pgduet: answering for node a on 127.0.0.1 port 32975
+  | serve A: pgduet: writer: yes  health: no (check_failed)
+  | serve A: pgduet: writer: yes  health: yes
+  | serve A: pgduet: writer: yes  health: no (a_slot b_slot)
+  | serve A: pgduet: writer: no (local_unavailable)  health: no (a_slot b_slot)
+  | serve A: pgduet: writer: no (local_unavailable)  health: no (a_unavailable b_slot)
+  | serve A: pgduet: writer: yes  health: no (a_unavailable b_slot)
+  | serve A: pgduet: writer: yes  health: no (a_slot b_slot)
+  | serve A: pgduet: writer: yes  health: no (a_slot)
+  | serve A: pgduet: writer: yes  health: yes
+  | serve A: pgduet: writer: yes  health: no (a_unavailable)
+  | serve A: pgduet: writer: no (local_unavailable)  health: no (a_unavailable)
+  | serve A: pgduet: writer: no (local_unavailable)  health: no (a_unavailable b_slot)
+  | serve A: pgduet: writer: yes  health: no (a_unavailable b_slot)
+  | serve A: pgduet: writer: yes  health: yes
+  | serve A: pgduet: writer: yes  health: no (a_slot b_subscription)
+  | serve A: pgduet: writer: yes  health: yes
+  | serve A: pgduet: writer: no (not_set_up)  health: yes
+  | serve A: pgduet: writer: no (not_set_up)  health: no (a_slot a_subscription b_slot b_subscription)
+  | serve A: pgduet: writer: no (not_set_up)  health: no (a_unavailable b_unavailable)
+  | serve A: pgduet: writer: no (local_unavailable)  health: no (a_unavailable b_unavailable)
+  | serve A: pgduet: writer: yes  health: no (a_unavailable b_unavailable)
+  | serve A: pgduet: writer: yes  health: yes
+  | serve A: pgduet: writer: yes  health: no (a_slot b_unavailable)
+  | serve A: pgduet: stopped
+  | serve B: pgduet: answering for node b on 127.0.0.1 port 54115
+  | serve B: pgduet: writer: yes  health: no (check_failed)
+  | serve B: pgduet: writer: yes  health: yes
+  | serve B: pgduet: writer: yes  health: no (a_slot b_slot)
+  | serve B: pgduet: writer: yes  health: no (a_unavailable b_slot)
+  | serve B: pgduet: writer: yes  health: no (a_slot b_slot)
+  | serve B: pgduet: writer: yes  health: no (a_slot)
+  | serve B: pgduet: writer: yes  health: yes
+  | serve B: pgduet: writer: yes  health: no (a_unavailable)
+  | serve B: pgduet: writer: yes  health: no (a_unavailable b_slot)
+  | serve B: pgduet: writer: yes  health: yes
+  | serve B: pgduet: writer: no (read_only)  health: yes
+  | serve B: pgduet: writer: no (read_only)  health: no (a_slot b_subscription)
+  | serve B: pgduet: writer: yes  health: no (a_slot b_subscription)
+  | serve B: pgduet: writer: yes  health: yes
+  | serve B: pgduet: writer: no (not_set_up)  health: yes
+  | serve B: pgduet: writer: no (not_set_up)  health: no (a_slot a_subscription b_slot b_subscription)
+  | serve B: pgduet: writer: no (not_set_up)  health: no (a_unavailable b_unavailable)
+  | serve B: pgduet: writer: no (local_unavailable)  health: no (a_unavailable b_unavailable)
+  | serve B: pgduet: writer: yes  health: no (a_unavailable b_unavailable)
+  | serve B: pgduet: writer: yes  health: yes
+  | serve B: pgduet: writer: no (in_recovery)  health: yes
+  | serve B: pgduet: writer: no (in_recovery)  health: no (a_slot b_unavailable)
+  | serve B: pgduet: stopped
+  | both answers: 1798243207463 both
+  | both answers: 1798243228544 b
+  | both answers: 1798243236563 both
+  | both answers: 1798243265553 b
+  | both answers: 1798243285859 both
+  | both answers: 1798243308559 a
+  | both answers: 1798243310557 both
+  | both answers: 1798243330590 none
+  | both answers: 1798243342593 both
+  | both answers: 1798243346562 a
+  ok    both serve processes ended on SIGTERM
+== result: 60 ok, 0 failed, parts skipped: none (147 s)
+
+== the examples and the documentation show the same text
+...........
+----------------------------------------------------------------------
+Ran 11 tests in 0.009s
+
+OK
+pgduet routing: pgduet 0.1.0, Linux x86_64, bash 5.2.21(1)-release, Python 3.12.3, docker 28.0.4, 2026-12-26T00:02:28Z
+== systemd: the user unit
+  | systemd 255 (255.4-1ubuntu8.19)
+  ok    systemd-analyze verify accepts the unit as shipped
+  ok    it refuses a copy that starts a missing program
+  | replaced: ExecStart=/bin/bash CHECKOUT/bin/pgduet --config .work/pgduet.conf serve --node a --listen 127.0.0.1:47237
+  ok    daemon-reload and enable --now
+  ok    without a database /writer is 503, 2 ms after the start
+  ok    /writer is 200 after 1 ms once the database answers
+  ok    killed with SIGKILL: /writer is 200 again 1229 ms after the kill
+  ok    HAProxy could not see two failed checks in that time
+  ok    stop: inactive, no failure recorded
+== result: 8 ok, 0 failed, parts skipped: none (2 s)

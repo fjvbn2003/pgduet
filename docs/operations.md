@@ -13,6 +13,8 @@ bin/pgduet check --json --timeout 5
 bin/pgduet check --prometheus --max-lag-bytes 16777216
 ```
 
+To let a load balancer choose a node, use [`pgduet serve`](routing.md) and not the result of `check`. Broken replication fails `check` for the whole pair, although both nodes can still serve the application.
+
 `check` reads existing state. Use `status` when an actual test write is acceptable. Run `verify` separately to compare data. It can be expensive. Plan for a quiet interval.
 
 | Signal | Interpretation |
@@ -61,7 +63,8 @@ bin/pgduet check --app-role orders_app --writer b --prometheus
 ```
 
 These are checks for three **different stages** of a planned handoff.
-They never change grants, route clients or promote a node.
+They never change grants, route clients or promote a node. A load balancer can
+follow the grants with [`pgduet serve --app-role`](routing.md#one-application-writer).
 
 1. Verify the initial grants and replication health. Stop writers and
    drain open transactions and pooled sessions. Isolate any other access.
