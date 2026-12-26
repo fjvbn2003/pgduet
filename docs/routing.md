@@ -311,10 +311,20 @@ shows one run each with PostgreSQL 16.16 and 19.0 on one arm64 machine with Dock
   stand-in for `psql` ([log](../test/results/routing-systemd257.log)). After SIGKILL
   `/writer` was 200 again after 1.1 s.
 
-> **HAProxy has not been run with this file yet.** It was not available where the test
-> ran. `test/routing.sh` runs it where it is installed, and CI does so on Ubuntu 24.04.
-> Check your own copy with `haproxy -c -f haproxy.cfg` and rehearse a move in both
-> directions before you use it.
+HAProxy 2.8.30 ran with this file in CI, on Ubuntu 24.04 with Docker 28.0.4 and
+PostgreSQL 16.16 ([log](../test/results/routing-x86_64-ci-docker.log)). A client
+opened a new connection for every write:
+
+| Event | Without an accepted write | Clients afterwards |
+| --- | --- | --- |
+| A stopped, counted from the start of `docker stop` | 4.3 s | stayed on B when A returned |
+| A frozen with `docker pause` | 8.1 s | stayed on B when A continued |
+| Planned way back from B to A | 0.06 s | stayed on A |
+
+These are single trials. At the end both nodes held the same rows, and no fewer than
+the 1564 writes that the clients saw accepted. The same job started the systemd unit
+with systemd 255. Check your own copy with `haproxy -c -f haproxy.cfg` and rehearse a
+move in both directions before you use it.
 
 Not tested: two real servers, two balancers, Podman, `socat` (the test sends the same
 commands to the socket itself).

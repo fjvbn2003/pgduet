@@ -306,10 +306,19 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA public
   스크립트를 썼습니다([로그](../test/results/routing-systemd257.log)). SIGKILL을 보내고 1.1초
   뒤에 `/writer`가 다시 200이 되었습니다.
 
-> **이 설정 파일로 HAProxy를 실행해 본 적은 아직 없습니다.** 시험한 장비에 HAProxy가 없었기
-> 때문입니다. `test/routing.sh`는 HAProxy가 설치된 곳에서 실제로 실행하며, CI에서는 Ubuntu
-> 24.04로 실행합니다. 고친 파일은 `haproxy -c -f haproxy.cfg`로 검사하고, 사용하기 전에 양쪽
-> 방향으로 옮기는 연습을 하세요.
+이 설정 파일은 CI에서 HAProxy 2.8.30으로 실행했습니다. 환경은 Ubuntu 24.04, Docker 28.0.4,
+PostgreSQL 16.16입니다([로그](../test/results/routing-x86_64-ci-docker.log)). 클라이언트는 쓰기마다
+새로 연결했습니다.
+
+| 상황 | 쓰기가 받아들여지지 않은 시간 | 그 뒤의 클라이언트 |
+| --- | --- | --- |
+| A를 멈춤(`docker stop`을 시작한 때부터) | 4.3초 | A가 돌아와도 B에 남음 |
+| `docker pause`로 A를 일시 정지 | 8.1초 | A가 다시 동작해도 B에 남음 |
+| 계획에 따라 B에서 A로 되돌림 | 0.06초 | A에 남음 |
+
+각각 한 번씩 시험한 결과입니다. 시험이 끝났을 때 두 노드의 행은 서로 같았고, 행 수는 클라이언트가
+성공으로 확인한 쓰기 1564건보다 적지 않았습니다. 같은 CI 작업에서 systemd 255로 유닛도 실행했습니다. 고친 파일은
+`haproxy -c -f haproxy.cfg`로 검사하고, 사용하기 전에 양쪽 방향으로 옮기는 연습을 하세요.
 
 실제 서버 두 대, 로드 밸런서 두 대, Podman, `socat`은 시험하지 않았습니다. 소켓 명령은 시험
 스크립트가 `socat` 없이 직접 보냅니다.
