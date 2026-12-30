@@ -23,6 +23,12 @@ reject "schema.table" verify --require-table 'public.acct;'
 reject "schema.table" verify --require-table ''
 reject "--wait must be" verify --wait ''
 unset PGDUET_A_DSN PGDUET_B_DSN
+reject "--check-drain needs" check --check-drain
+reject "--check-drain needs" check --check-drain --writer none
+reject "--check-drain needs" check --check-drain --app-role shop --writer a
+reject "--check-drain needs" check --app-role shop --writer b --check-drain
+reject "--check-drain needs" check --check-drain --node a --app-role shop --writer none
+reject "duplicate --check-drain" check --check-drain --app-role shop --writer none --check-drain
 bin/pgduet check --help >/dev/null
 if out=$(bin/pgduet --config /dev/null check --json); then exit 1; else rc=$?; fi
 case "$rc $out" in

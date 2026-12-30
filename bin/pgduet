@@ -36,6 +36,8 @@ Commands
                 --max-lag-bytes N  fail above this WAL lag in either direction
                 --app-role NAME --writer a|b|none
                                    audit application DML grants on both nodes
+                --check-drain      with --writer none, also require no sessions for
+                                   that login and no prepared transactions in either DB
                 --node a|b         only whether this node can serve an application's writes.
                                    Replication is not looked at. Takes --app-role without
                                    --writer: the role must hold write grants here
@@ -811,9 +813,11 @@ gauge() {
 # include PUBLIC and inherited grants. A column grant alone can permit DML.
 # No application SQL, role changes or data reads take place during a check.
 # A managed table that no longer exists is an error, unless $2 is "existing".
+# The optional drain check runs in the same read-only query. Keep the views
+# out of ordinary checks, including the individual health endpoints.
 writer_rights() {
     PGCONNECT_TIMEOUT="$timeout" q "$1" -w -v timeout="${timeout}s" -v app="$app_role" \
-        -v expected="$(node_num "$1")" -v scope="${2:-all}" 2>/dev/null <<'SQL'
+        -v expected="$(node_num "$1")" -v scope="${2:-all}" -v drain="${3:-false}" 2>/dev/null <<'SQL'
 BEGIN READ ONLY;
 SET LOCAL search_path = pg_catalog;
 SET LOCAL statement_timeout TO :'timeout';
@@ -844,10 +848,24 @@ SELECT CASE WHEN (SELECT rolcanlogin FROM login) THEN 1 ELSE 0 END,
        CASE WHEN bool_and(dml AND visible) FILTER (WHERE direct) THEN 1 ELSE 0 END,
        (SELECT md5(string_agg(json_build_array(nspname, relname)::text, ','
                               ORDER BY nspname COLLATE "C", relname COLLATE "C")) FROM managed)
+\if :drain
+       -- Count even idle connections. Another statement could reuse the pool.
+       , CASE WHEN EXISTS (SELECT FROM pg_stat_activity
+                           WHERE datname = current_database()
+                             AND usesysid = (SELECT oid FROM login)) THEN 1 ELSE 0 END
+       -- A transaction can outlive its backend and belong to a different role.
+       , CASE WHEN EXISTS (SELECT FROM pg_prepared_xacts
+                           WHERE database = current_database()) THEN 1 ELSE 0 END
+\endif
 FROM grants
 HAVING (SELECT node_id FROM pgduet.node) = :'expected'::integer
    AND (:'scope' = 'existing' OR (SELECT count(*) FROM managed) = (SELECT count(*) FROM pgduet.managed))
-   AND EXISTS (SELECT FROM managed);
+   AND EXISTS (SELECT FROM managed)
+\if :drain
+   AND EXISTS (SELECT FROM pg_stat_activity
+               WHERE pid = pg_backend_pid() AND datname = current_database())
+\endif
+;
 COMMIT;
 SQL
 }
@@ -914,6 +932,8 @@ check_one_node() {
 
 cmd_check() {
     local app_role="" writer="" rights login unsafe any_dml all_dml tables first_tables=""
+    local drain=false sessions prepared audit_error=grant_check
+    local rights_shape='^([01]\|){4}[0-9a-f]{32}$'
     local fmt=text timeout=5 max_lag="" reasons="" a=false b=false node="" row identity sub publication triggers slot lag retained
     local max=0 held=0 complete=true healthy=true rc=0 metrics='{}' reason
     while [ $# -gt 0 ]; do
@@ -931,6 +951,9 @@ cmd_check() {
             --writer)
                 [[ -z $writer && ${2:-} =~ ^(a|b|none)$ ]] || die "check: --writer needs a, b or none"
                 writer="$2"; shift 2 ;;
+            --check-drain)
+                [ "$drain" = false ] || die "check: duplicate --check-drain"
+                drain=true; shift ;;
             --max-lag-bytes)
                 [[ ${2:-} =~ ^(0|[1-9][0-9]{0,17})$ ]] || die "check: --max-lag-bytes needs a nonnegative integer"
                 max_lag="$2"; shift 2 ;;
@@ -941,6 +964,13 @@ cmd_check() {
         esac
     done
 
+    if [ "$drain" = true ]; then
+        [ "$writer" = none ] && [ -n "$app_role" ] && [ -z "$node" ] ||
+            die "check: --check-drain needs --app-role NAME --writer none on both nodes"
+        # Extra fields are mandatory. An old or truncated reply must fail.
+        rights_shape='^([01]\|){4}[0-9a-f]{32}\|[01]\|[01]$'
+        audit_error=drain_check
+    fi
     if [ -n "$node" ]; then
         if [ "$fmt" = prometheus ] || [ -n "$writer$max_lag" ]; then
             die "check: --node takes only --app-role, --json and --timeout"
@@ -975,11 +1005,15 @@ cmd_check() {
         if [ "$lag" -gt "$max" ]; then max="$lag"; fi
         if [ "$retained" -gt "$held" ]; then held="$retained"; fi
         if [ -n "$app_role" ]; then
-            if ! rights="$(writer_rights "$node")" || ! [[ $rights =~ ^([01]\|){4}[0-9a-f]{32}$ ]]; then
-                reasons="$reasons ${node}_grant_check"
+            if ! rights="$(writer_rights "$node" all "$drain")" || ! [[ $rights =~ $rights_shape ]]; then
+                reasons="$reasons ${node}_$audit_error"
                 continue
             fi
-            IFS='|' read -r login unsafe any_dml all_dml tables <<< "$rights"
+            IFS='|' read -r login unsafe any_dml all_dml tables sessions prepared <<< "$rights"
+            if [ "$drain" = true ]; then
+                if [ "$sessions" = 1 ]; then reasons="$reasons ${node}_app_sessions"; fi
+                if [ "$prepared" = 1 ]; then reasons="$reasons ${node}_prepared_transactions"; fi
+            fi
             if [ -n "$first_tables" ] && [ "$first_tables" != "$tables" ]; then
                 reasons="$reasons managed_tables_mismatch"
             fi

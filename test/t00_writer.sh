@@ -48,8 +48,71 @@ sb "REVOKE duet_group FROM duet_writer; REVOKE INSERT (owner) ON public.acct FRO
 audit a 1/false "dangerous TRUNCATE permission blocks the reader"
 fault b_unsafe_role "unsafe role is reported"
 sb "REVOKE TRUNCATE ON public.acct FROM duet_writer"
+# Do not use a delay to decide when a pool connection is open or closed.
+# Keep an UPDATE pending over stdin while another login revokes the grant.
+dir=$(mktemp -d) || exit 1
+trap 'rm -f "$dir/in"; rmdir "$dir"' EXIT
+mkfifo "$dir/in" || exit 1
+docker exec -i "$CA" psql -XqAt -v ON_ERROR_STOP=1 -U duet_writer -d app <"$dir/in" &
+pending=$!
+exec 3>"$dir/in"
+printf "%s\n" "BEGIN; UPDATE public.acct SET note='in flight' WHERE id=1;" >&3
+state=""
+for ((i=0; i<50; i++)); do
+    state=$(sa "SELECT state FROM pg_stat_activity WHERE datname='app' AND usename='duet_writer'")
+    [ "$state" = "idle in transaction" ] && break
+    sleep 0.1
+done
+eq "$state" "idle in transaction" "the application has not ended its transaction"
 sa "REVOKE UPDATE (note) ON public.acct FROM duet_writer"
-audit none 0/true "a planned handoff can assert no grants before opening B"
+audit none 0/true "the grant check alone still passes with a pending transaction"
+attempt "$CA" >/dev/null 2>&1; eq "$?" 1 "a new statement on A is refused"
+
+drain() {
+    PGDUET_A_DSN="$PGDUET_A_DSN options='-c role=duet_reader'" \
+    PGDUET_B_DSN="$PGDUET_B_DSN options='-c role=duet_reader'" \
+    pgduet check --app-role duet_writer --writer none --check-drain "$@"
+}
+out=$(drain --json); rc=$?
+eq "$rc/$(field healthy)" 1/false "a metadata reader can still see the old app connection"
+fault a_app_sessions "pending application session reported on A"
+printf "%s\n" "ROLLBACK;" >&3
+exec 3>&-
+wait "$pending"; eq "$?" 0 "the app rolled back and closed its own connection"
+
+# A prepared transaction outlives the session, even under another login.
+sb "BEGIN; SELECT 1; PREPARE TRANSACTION 'duet_test_waiting'" >/dev/null
+out=$(drain --json); rc=$?
+eq "$rc/$(field healthy)" 1/false "a prepared transaction holds the drain on B"
+fault b_prepared_transactions "prepared work is reported separately from a login"
+out=$(drain --prometheus); rc=$?
+if [[ $rc == 1 && $out == *'reason="b_prepared_transactions"'* &&
+      $out != *duet_test_waiting* && $out != *duet_writer* ]]; then
+    pass "Prometheus reports only the fixed drain reason"
+else fail "unexpected drain metrics"; fi
+eq "$(sb "SELECT count(*) FROM pg_prepared_xacts WHERE gid='duet_test_waiting'")" 1 \
+   "the probe leaves prepared work alone"
+sb "ROLLBACK PREPARED 'duet_test_waiting'"
+out=$(drain --json); rc=$?
+eq "$rc/$(field healthy)" 0/true "both checks pass after the owner resolves the transaction"
+
+# Reducing a monitoring role's visibility must not turn an unknown into a pass.
+sa "REVOKE SELECT ON pg_catalog.pg_stat_activity FROM PUBLIC"
+out=$(drain --json); rc=$?
+eq "$rc/$(field healthy)" 1/false "unavailable session evidence stops the check"
+fault a_drain_check "failed query names A without echoing the server response"
+# No change to the permissions-only audit when session data is private.
+out=$(PGDUET_A_DSN="$PGDUET_A_DSN options='-c role=duet_reader'" \
+      PGDUET_B_DSN="$PGDUET_B_DSN options='-c role=duet_reader'" \
+      pgduet check --app-role duet_writer --writer none --json); rc=$?
+eq "$rc/$(field healthy)" 0/true "grant-only checks do not need session statistics"
+sa "GRANT SELECT ON pg_catalog.pg_stat_activity TO PUBLIC"
+sb "REVOKE SELECT ON pg_catalog.pg_prepared_xacts FROM PUBLIC"
+out=$(drain --json); rc=$?
+eq "$rc/$(field healthy)" 1/false "unavailable prepared work cannot count as zero"
+fault b_drain_check "failed prepared transaction query names B"
+sb "GRANT SELECT ON pg_catalog.pg_prepared_xacts TO PUBLIC"
+
 sb "GRANT UPDATE (note) ON public.acct TO duet_writer"
 audit b 0/true "approved writer moved to B"
 eq "$(attempt "$CB")" 1 "writer login updates on B after handoff"

@@ -11,6 +11,25 @@ printf '%s\n' "$*" >> "$STUB_DIR/args"
 printf '%s\n' "$sql" >> "$STUB_DIR/sql"
 case "$sql" in *"SELECT pgduet.refresh_table("*) [ "${STUB_REFRESH:-ok}" = ok ] || exit 3 ;; esac
 case "$sql" in
+    *"WITH expected(pubname, rel)"*) echo '1|1|1|1|1|0|0' ;;
+    *"WITH login AS ("*)
+        row='1|0|0|0|11111111111111111111111111111111'
+        case " $* " in
+            *" drain=true "*)
+                if [ "$1" = host=b ]; then
+                    case "${STUB_DRAIN:-}" in
+                        missing) echo "$row"; exit 0 ;;
+                        short) echo "$row|0"; exit 0 ;;
+                        extra) echo "$row|0|0|0"; exit 0 ;;
+                        unknown) echo "$row|0|2"; exit 0 ;;
+                        junk) echo "$row|0|0"; echo unexpected; exit 0 ;;
+                        error) echo "$row|0|0"; exit 3 ;;
+                        both) echo "$row|1|1"; exit 0 ;;
+                    esac
+                fi
+                echo "$row|0|0" ;;
+            *) echo "$row" ;;
+        esac ;;
     *"AS installed "*)
         if [ "$1" = host=b ]; then
             case "${STUB_TEARDOWN:-}" in
@@ -134,4 +153,18 @@ same "$(sub_conn 'postgres://b/app?sslmode=require&connect_timeout=3')" \
      "postgres://b/app?sslmode=require&connect_timeout=3&$rest_uri&$name" "URI with parameters"
 same "$(dsn_has_password 'postgresql://u@b/app?sslmode=require&password=x')" t "password as a URI parameter"
 same "$(dsn_has_password 'postgresql://u@b/app?sslpassword=x')" f "sslpassword is not the login password"
+# An older or partial reply cannot prove the pool has drained.
+export PGDUET_A_DSN=host=a PGDUET_B_DSN=host=b
+check_drain() {
+    bin/pgduet --config /dev/null check --app-role shop --writer none --check-drain
+}
+same "$(check_drain)" $'HEALTHY\nlag_bytes=0 retained_wal_bytes=0' "both logins drained"
+for reply in missing short extra unknown junk error both; do
+    if out=$(STUB_DRAIN="$reply" check_drain); then bad "drain accepted $reply"; else rc=$?; fi
+    same "$rc" 1 "drain status for $reply"
+    reason=b_drain_check
+    if [ "$reply" = both ]; then reason="b_app_sessions b_prepared_transactions"; fi
+    same "$out" "DEGRADED $reason"$'\nlag_bytes=0 retained_wal_bytes=0' "drain reason for $reply"
+done
+
 echo "offline psql hand-over checks passed"

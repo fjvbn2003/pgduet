@@ -58,7 +58,7 @@ start() {
             -p "127.0.0.1:$port:5432" \
             -e POSTGRES_PASSWORD="$pw" -e POSTGRES_DB=app \
             "$img" \
-            -c wal_level=logical -c max_slot_wal_keep_size=1GB \
+            -c wal_level=logical -c max_slot_wal_keep_size=1GB -c max_prepared_transactions=4 \
             -c wal_retrieve_retry_interval=1s -c max_wal_senders=12 -c max_replication_slots=12 \
             >/dev/null || exit 1
     done
