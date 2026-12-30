@@ -2,8 +2,32 @@
 
 [한국어](CONTRIBUTING.ko.md) · [Branches and releases](BRANCHING.md) · [Security](SECURITY.md)
 
-A useful first contribution can be a failing test, clearer example,
-translation or a brief account of a restore drill. Exercise a publication or monitoring permission on a different PostgreSQL version.
+`/health` returns 503. The same process returns 200 on `/writer`. Which answer would you change?
+
+## Read both responses from A
+
+Run these [two HTTP tests](test/test_serve.py) from the repository root.
+They need Bash and Python 3.9+ on Linux or macOS. A stand-in for `psql`
+reads temporary files. All HTTP requests use loopback.
+
+```sh
+python3 -B test/test_serve.py -v -k broken_replication -k lost_peer
+```
+
+The first test reports trouble with the slots and subscriptions. In the
+second, B stops answering altogether. Here is what the second test expects on A.
+
+| Request | HTTP | Body |
+| --- | ---: | --- |
+| `/health` | 503 | `no: b_unavailable` |
+| `/writer` | 200 | `yes` |
+
+Both answers are correct. A can take a write without knowing whether B
+received the order. The [operator-controlled proxy](docs/routing.md#haproxy)
+checks both answers. In this case it drops client connections and leaves B alone.
+
+`test/routing.sh haproxy` reproduces the [earlier proxy behavior](test/routing-automatic.md).
+When you report a change, say which configuration you tested.
 
 ## Start with a small reproduction
 
@@ -11,8 +35,8 @@ translation or a brief account of a restore drill. Exercise a publication or mon
    Include the command, versions, expected behavior and the smallest
    synthetic fixture that demonstrates the problem.
 2. Fork the project and create a short-lived branch from current `main`.
-3. Run the offline checks below, add a failing regression and run them again
-   after the fix. Exercise the changed behavior on a disposable host.
+3. Run the offline checks below. For a bug, reproduce it in a test first,
+   then run the checks again after the fix. Exercise the changed behavior on a disposable host.
 4. Open a focused pull request against `main`. Describe the risk to existing
    data, test output, compatibility and how an operator can roll back.
    Drafts are welcome for early feedback.

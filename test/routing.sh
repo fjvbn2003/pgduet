@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# docs/routing.md against two real nodes, with the files of examples/routing/ as they are shipped.
+# Exercise the service unit and the automatic routing fixture on two real nodes.
 #
 #   test/routing.sh [haproxy] [systemd]      default: both
 #
@@ -235,16 +235,16 @@ part_haproxy() {
     local t0='' t='' out='' n='' crowd='' cfg="$WORK/haproxy.cfg" swapped="$WORK/swapped.cfg" before="$FAIL"
     HAPROXY="$(command -v haproxy || true)"
     read -r PA PB HA HB WP HA2 HB2 <<< "$($BAL ports 7)"
-    echo "== haproxy: which node a balancer is told to use, and where the clients are"
+    echo "== haproxy (automatic test fixture): which node a balancer is told to use, and where the clients are"
     if [ -n "$HAPROXY" ]; then
         $HAPROXY -v | head -1 | sed 's/^/  | /'
     else
         echo "  haproxy is not installed here. Only the answers it would act on are checked."
     fi
-    out="$($BAL fill $EX/haproxy.cfg "$cfg" "/run/haproxy/pgduet.sock=>$WORK/haproxy.sock*1" "bind 127.0.0.1:6432=>bind 127.0.0.1:$WP*1" \
+    out="$($BAL fill test/routing-automatic.cfg "$cfg" "/run/haproxy/pgduet.sock=>$WORK/haproxy.sock*1" "bind 127.0.0.1:6432=>bind 127.0.0.1:$WP*1" \
         "192.0.2.11:5432=>127.0.0.1:$PA port $HA*1" "192.0.2.12:5432=>127.0.0.1:$PB port $HB*1")" ||
         { bad "fill in the example: $out"; return 1; }
-    diff $EX/haproxy.cfg "$cfg" | sed -n "s#$WORK#.work#; s/^> */  | replaced: /p"
+    diff test/routing-automatic.cfg "$cfg" | sed -n "s#$WORK#.work#; s/^> */  | replaced: /p"
     # what docs/routing.md says to do before a restart while the clients are on B
     sed -e "s/\(server pgduet_a .*\)/\1 backup/" -e "s/\(server pgduet_b .*\) backup/\1/" "$cfg" > "$swapped"
     if [ -n "$HAPROXY" ]; then

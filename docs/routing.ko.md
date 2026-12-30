@@ -2,25 +2,16 @@
 
 [English](routing.md) · [쓰기 노드 한 곳만 허용](operations.ko.md#애플리케이션-쓰기-노드-한-곳만-허용) · [모니터링](operations.ko.md) · [처음으로](../README.ko.md)
 
-pgduet의 두 노드는 모두 쓰기를 받습니다. 그래도 애플리케이션은 한 번에 한 노드만
-쓰는 편이 안전합니다. 두 세션이 양쪽 노드에서 같은 행을 바꾸면 한쪽 변경이 사라지기
-때문입니다. `pgduet serve`는 노드 한 대의 상태를 HTTP로 알려 줍니다. 로드 밸런서는
-이 응답을 보고 모든 클라이언트를 한 노드에 두었다가, 그 노드를 쓸 수 없을 때만 다른
-노드로 옮깁니다. `serve`는 읽기만 합니다. 권한, 설정, 행을 바꾸지 않습니다.
+두 서버 모두 쓰기를 받을 수 있습니다. 단절 중에 같은 행을 양쪽에서 바꾸면 한쪽 변경을
+잃을 수 있습니다. [HAProxy 예제](#haproxy)에서는 운영자가 고른 서버 한 곳만 앱에
+연결합니다. 그 서버가 멈추면 경로가 닫힙니다. 반대편으로 넘어가지 않습니다.
 
 ## 사용하기 전에
 
-> - **라우팅은 격리가 아닙니다.** 503은 로드 밸런서가 새 연결을 보내지 않게 할
->   뿐입니다. 서버 주소를 아는 클라이언트는 여전히 직접 쓸 수 있고, 두 노드는 계속
->   쓰기를 받습니다.
-> - **평소에는 두 노드가 모두 200을 답합니다.** 오류가 아닙니다. 어느 노드를 쓸지는
->   로드 밸런서가 정하고 유지해야 합니다. [HAProxy 예제](#haproxy)가 그렇게 합니다.
->   라운드 로빈은 쓰지 마세요.
-> - **노드를 옮기면 데이터를 잃을 수 있습니다.** [옮길 때 잃을 수 있는
->   것](#옮길-때-잃을-수-있는-것)을 먼저 읽으세요. 받아들일 수 없다면
->   [`--app-role`](#쓰기-애플리케이션이-하나일-때)을 사용해 사람이 직접 옮기세요.
-> - 로드 밸런서가 두 대면 각자 판단합니다. 한 대만 첫 번째 노드에 닿지 못하면
->   클라이언트가 두 노드에 동시에 쓰게 됩니다.
+- `pgduet serve`는 상태를 읽습니다. 쓰기 권한, 설정, 행은 바꾸지 않습니다.
+- **앱이 직접 DB에 닿을 수 있는지 확인하세요.** 다른 프록시와 남아 있는 세션도 점검합니다.
+- `--app-role`을 생략하면 두 노드 모두 `/writer`에 200을 보낼 수 있습니다.
+  [앱 계정 검사](#쓰기-애플리케이션이-하나일-때)를 켜고 [전환 중 잃을 수 있는 주문](#옮길-때-잃을-수-있는-것)을 확인하세요.
 
 ## 실행하기
 
@@ -42,7 +33,7 @@ curl -i http://127.0.0.1:8432/writer
 | 경로 | 200을 답하는 조건 | 그 밖에는 |
 | --- | --- | --- |
 | `/writer` | 최근에 응답했고, `--node`로 지정한 노드가 맞으며, 복구 중이거나 기본 읽기 전용이 아니고, 데이터 복사가 끝난 노드입니다. `--app-role`을 지정하면 그 계정이 이 노드에 쓸 수 있어야 합니다. | 503 |
-| `/health` | 두 노드가 `pgduet check`와 같은 검사를 통과합니다. 경보용이며 라우팅에는 쓰지 않습니다. | 503 |
+| `/health` | 두 노드가 `pgduet check`와 같은 검사를 통과합니다. 프록시가 양쪽을 확인할 때도 사용합니다. | 503 |
 | `/state` | 항상 답합니다. 두 결과, 모든 원인, 응답이 지난 시간, 지연을 담은 JSON입니다. | |
 
 **프록시에는 어떤 응답을 연결할까요?** DB 두 대에 모두 접속할 수 없는 조건에서
@@ -59,9 +50,9 @@ DB가 다시 응답해도 프록시가 계속 닫혀 있었습니다. 쓰기 권
 넘는 요청은 431, 5초 넘게 걸리는 요청은 408입니다. 동시에 64개까지 연결을 받고, 넘는 연결은
 바로 닫습니다.
 
-**복제가 고장 나도 `/writer`는 바뀌지 않습니다.** 링크가 끊기면 두 노드가 모두 그 사실을
-봅니다. 이때 양쪽이 503을 답하면, 이중화만 잃은 상태가 서비스 중단으로 커집니다. 복제
-고장은 `/health`나 [`check`](operations.ko.md#복제가-정상인지-확인하기)로 경보를 받으세요.
+**복제가 끊겨도 `/writer`는 계속 200일 수 있습니다.** 복제 상태는 `/health`와
+[`check`](operations.ko.md#복제가-정상인지-확인하기)에서 확인합니다.
+이 예제는 `/health`가 실패하면 `/writer`가 정상이어도 앱 연결을 끊습니다.
 
 503의 원인은 본문과 `/state`에 나옵니다.
 
@@ -130,12 +121,11 @@ GRANT pg_use_reserved_connections TO orders_monitor;
 
 ## 옮길 때 잃을 수 있는 것
 
-A를 쓸 수 없어서 클라이언트가 B로 옮겨 간 경우입니다.
+A를 쓸 수 없을 때 B로 쓰기를 옮기기 전에 확인할 항목입니다.
 
-- **A가 커밋했지만 보내지 못한 쓰기는 B에 없습니다.** A가 데이터를 가지고 돌아오면
-  도착합니다. A를 잃으면 함께 사라집니다. 복제가 이미 고장 나 있었다면 고장 난 뒤의 모든
-  쓰기가 여기에 해당하고, 그래도 로드 밸런서는 클라이언트를 옮깁니다. 이를 원하지 않으면
-  `/health`가 고장을 알리는 동안 B를 점검 상태로 두세요([명령](#계획해서-옮기기)).
+- **A가 커밋했지만 보내지 못한 쓰기는 B에 없습니다.** A를 잃으면 이 주문도 사라질 수 있습니다.
+  [이전 경로를 닫고](#계획해서-옮기기) 앱의 성공 응답과 응답을 못 받은 주문을 대조하세요.
+
 - **양쪽에서 바뀐 행은 한 버전만 남습니다.** A의 마지막 변경이 도착하지 않은 행을 B가
   바꾸면, A가 돌아왔을 때 더 새로운 버전이 이깁니다. 나머지는 [충돌
   로그](../README.ko.md#충돌-규칙)에 남습니다. 카운터나 잔액은 오류 없이 틀린 값이 될 수
@@ -177,122 +167,146 @@ journalctl --user -u pgduet-serve     # 응답이 바뀔 때마다 한 줄
 
 ## HAProxy
 
-파일은 [haproxy.cfg](../examples/routing/haproxy.cfg)에 있습니다.
+A가 다시 응답합니다. 주문을 받아도 될까요? [두 VM에서 확인한 결과](../test/results/ubuntu/approved-route.json)와
+[주문 2번이 지나간 경로](https://fjvbn2003.github.io/duet-lab/route.html?lang=ko&step=1)를 먼저 보세요.
+프록시를 닫은 뒤에도 DB에 직접 접속한 앱은 쓰기에 성공했습니다.
+
+[이 설정](../examples/routing/haproxy.cfg)은 앱을 `127.0.0.1:16432`에서 받아
+**A에만** 보냅니다. B에는 상태만 묻습니다. 두 서버 중 하나라도 검사에 실패하면
+프록시는 기존 연결을 끊고 새 연결도 막습니다. 두 서버가 다시 정상이어도
+`HELD`가 유지됩니다. 한 서버를 정비할 때도 이 경로는 중단됩니다.
+
+1. 양쪽 `serve`에 같은 앱 계정을 `--app-role orders_app`으로 지정하세요.
+   위의 systemd 예시에도 이 옵션을 추가해야 합니다. `pg_hba.conf`와 방화벽에서
+   허용할 주소를 확인하고 앱의 직접 접속과 기존 세션을 차단하세요.
+2. 양쪽 `/health`와 A의 `/writer`는 `200`, B의 `/writer`는 `503`과
+   `no: writer_missing`을 돌려줘야 합니다. 다른 이유로 받은 503이면 멈추세요.
+   이 응답은 적어도 한 테이블에 권한이 부족하다는 뜻입니다. [모든 쓰기 권한](operations.ko.md#애플리케이션-쓰기-노드-한-곳만-허용)을
+   따로 점검하고 앱 계정으로 B의 쓰기가 거절되는지 확인하세요.
+3. 마지막으로 성공한 주문 번호와 응답을 못 받은 주문 번호를 양쪽에서 찾으세요.
+   어느 쪽에 저장됐는지 알기 전에는 재시도와 승인을 보류하세요.
+
+### 먼저 연습할 일
+
+HAProxy 3.2.31과 Lua 5.4.9에서 확인했습니다. [실습 준비와 승인 절차](https://github.com/fjvbn2003/duet-lab/blob/957ee88004d012a9788ded8b22fd4506c4ae1f8b/examples/approved_route/README.ko.md)를
+따라 Duet Lab을 준비한 뒤 그 저장소 최상위 폴더에서 실행하세요.
+첫 줄은 서버의 응답을 흉내 내고, 다음 줄은 설정만 출력합니다.
+실행 중인 서비스를 건드리지 않습니다.
+
+```sh
+python3 -B examples/approved_route/rehearse.py pgduet A --expiry --lang ko
+python3 -B examples/approved_route/config.py pgduet A --a 192.0.2.11 --b 192.0.2.12
+```
+
+실습은 검토 번호를 발급한 뒤 61초 기다립니다. 만료된 번호로 열리거나,
+상대 서버가 돌아왔을 때 이전 연결을 계속 쓸 수 있다면 중단하세요.
+
+별도 시험 장비에서 아래 설정을 쓸 때는 설명용 주소를 두 서버의 주소로 바꾸고
+[승인 스크립트](https://github.com/fjvbn2003/duet-lab/blob/957ee88004d012a9788ded8b22fd4506c4ae1f8b/examples/approved_route/approval.lua)를 검증해 `/etc/duet-route/approval.lua`에 둡니다.
+SHA-256은 설정 맨 위에 있습니다. `/run/duet-route`는 HAProxy가 소켓을 만들 수
+있고 관리자만 접근할 수 있게 제한하세요. `haproxy -c -f haproxy.cfg`로 검사합니다.
+스크립트가 없으면 설정 검사에 실패합니다. 이때 승인 검사를 빼지 마세요.
 
 ```text
+# Start closed. Select one application destination. Only probe B, never route to it.
+# Setup and the rehearsal are in docs/routing.md and docs/routing.ko.md.
+# Requires HAProxy with Lua and the reviewed script from Duet Lab.
+# https://github.com/fjvbn2003/duet-lab/blob/957ee88004d012a9788ded8b22fd4506c4ae1f8b/examples/approved_route/approval.lua
+# SHA256  567e439a2966afe48dc30358a87c5b510eb0655d84bcc94ab2ea41a03daf4318
 global
-    maxconn 4096
-    stats socket /run/haproxy/pgduet.sock mode 600 level admin
+    stats socket /run/duet-route/pgduet.sock mode 600 level admin
+    tune.lua.bool-sample-conversion normal
+    lua-load /etc/duet-route/approval.lua pgduet
 
 defaults
     mode tcp
-    timeout connect 3s
-    timeout check 3s
+    retries 0
+    timeout connect 2s
+    timeout check 2s
     timeout client 1h
     timeout server 1h
 
-frontend pgduet
-    bind 127.0.0.1:6432
-    default_backend pgduet_writer
+frontend application
+    bind 127.0.0.1:16432
+    tcp-request content reject unless { lua.duet-approved -m bool }
+    default_backend pgduet
 
-# All clients use one node. They move when it fails and stay there when it returns.
-backend pgduet_writer
-    # One entry: the node in use. The size is above maxconn, so that it is never dropped.
-    stick-table type integer size 10k
-    stick on int(1)
-    option httpchk GET /writer
+backend pgduet
+    option httpchk
+    http-check connect addr 192.0.2.12 port 8432
+    http-check send meth GET uri /health
     http-check expect status 200
-    default-server check port 8432 inter 2s downinter 1s fall 2 rise 2 on-marked-down shutdown-sessions
-    server pgduet_a 192.0.2.11:5432
-    server pgduet_b 192.0.2.12:5432 backup
+    http-check expect hdr name content-length value -m str 4
+    http-check expect string "yes\n"
+    http-check connect addr 192.0.2.12 port 8432
+    http-check send meth GET uri /writer
+    http-check expect status 503
+    http-check expect hdr name content-length value -m str 19
+    http-check expect string "no: writer_missing\n"
+    http-check connect port 8432
+    http-check send meth GET uri /health
+    http-check expect status 200
+    http-check expect hdr name content-length value -m str 4
+    http-check expect string "yes\n"
+    http-check connect port 8432
+    http-check send meth GET uri /writer
+    http-check expect status 200
+    http-check expect hdr name content-length value -m str 4
+    http-check expect string "yes\n"
+    server A 192.0.2.11:5432 check init-state fully-down inter 2s fall 1 rise 2 on-marked-down shutdown-sessions
 ```
 
-- 처음에는 `pgduet_a`가 클라이언트를 받습니다. A가 실패하면 `pgduet_b`가 받습니다. 어느
-  노드를 쓰는지는 stick table에 남으므로 **A가 돌아와도 클라이언트는 B에 머뭅니다.** 이 표
-  없이 `backup`만 쓰면 A가 돌아오는 즉시 새 클라이언트가 A로 가고, 그때 B에는 아직 세션이
-  열려 있습니다.
-- **HAProxy를 다시 시작하거나 설정을 다시 읽으면 이 표가 사라집니다.** 그때 클라이언트가
-  B에 있다면 먼저 B 줄의 `backup`을 A 줄로 옮기세요. 그러지 않으면 새 클라이언트가 A로
-  갑니다.
-- `on-marked-down shutdown-sessions`는 실패한 노드로 열린 세션을 끊어서, 그 노드에 계속 쓰는
-  클라이언트가 남지 않게 합니다.
-- `fall`은 2 이상으로 두세요. 조회 하나가 실패하면 잠깐 503이 나옵니다. `fall 1`이면
-  그것만으로 모든 클라이언트가 옮겨 갑니다.
-- 데이터베이스가 정상이어도 `serve`가 응답하지 않으면 HAProxy는 그 노드를 뺍니다. systemd
-  유닛은 `serve`가 비정상 종료하면 1초 뒤에 다시 시작하므로 다음 검사 전에 돌아옵니다. 더
-  오래 멈춰야 한다면 먼저 [노드 다시 만들기](#노드-다시-만들기)처럼 그 노드에
-  `disable health`를 보내세요.
-- `option redispatch`를 넣지 마세요. 첫 번째 노드가 실패로 판정되기 전에 클라이언트를 다른
-  노드로 보냅니다.
-- 두 노드가 모두 200이 아니면 새 연결은 거부됩니다.
-- PostgreSQL에는 로드 밸런서의 주소가 클라이언트 주소로 보입니다. `pg_hba.conf`에서 이
-  주소를 허용하세요.
-- 애플리케이션이 있는 장비나, 애플리케이션만 닿을 수 있는 주소에서 받으세요.
+관리 소켓 `/run/duet-route/pgduet.sock`에서 `duet status`를 조회하세요.
+`HELD pgduet A 192.0.2.11:5432 healthy`에서 `healthy`는 검사 결과이고
+`HELD`는 여전히 닫혀 있다는 뜻입니다. 위의 대조를 끝낸 운영자가 `duet review`로
+대상을 읽고, 일치할 때만 60초 안에 `duet approve pgduet A <이번 번호>`로 승인합니다.
+승인한 경로가 60초 뒤에 닫히지는 않습니다. 닫으려면 `duet hold`를 사용하세요.
 
-다른 로드 밸런서를 쓴다면 세 가지를 똑같이 해야 합니다. 한 노드만 쓰고, 다른 노드가 돌아와도
-쓰던 노드를 유지하고, 실패한 노드로 열린 세션을 끊어야 합니다.
+이 예제에는 TLS가 없습니다. 두 검사 사이에 지나간 짧은 장애를 놓칠 수 있습니다.
+프록시 재시작 시 처음부터 다시 검토하세요. 이전 프로세스가 남는 재시작은 시험하지 않았습니다.
 
 ### 계획해서 옮기기
 
-장애 뒤에 A로 되돌아갈 때도 이 절차를 씁니다. 복제가 정상인지 확인하고, 두 노드가 서로의
-변경을 모두 받을 때까지 기다립니다. 충돌 없이 옮기려면 `wait` 전에 애플리케이션의 쓰기를
-멈추세요.
-
-```sh
-bin/pgduet check
-bin/pgduet wait --timeout 60
-echo "set server pgduet_writer/pgduet_b state maint" | sudo socat stdio /run/haproxy/pgduet.sock
-echo "set server pgduet_writer/pgduet_b state ready" | sudo socat stdio /run/haproxy/pgduet.sock
-```
-
-`maint` 명령은 B로 열린 세션을 끊고 클라이언트를 A로 보냅니다. 클라이언트가 A에 도착한 뒤에
-`ready` 명령을 보내세요. 그 뒤에도 클라이언트는 A에 머뭅니다.
+A에서 B로 옮기려면 앱의 새 요청을 멈춘 뒤 `duet hold`로 프록시를 닫으세요.
+이전 프로세스와 세션을 모두 종료하고 두 사본, 권한, 주문 기록을 대조합니다.
+A의 쓰기 권한을 회수한 뒤 B에만 쓰기 권한을 부여합니다. 두 경로가 동시에
+열리지 않도록 설정 생성기에서 B를 고르고 프록시를 하나만 시작하세요.
+B로 향하는 주소와 두 노드의 응답을 다시 검토한 뒤 새 승인을 받습니다.
 
 ### 노드 다시 만들기
 
-이 예시는 A를 원본으로 남기고 B를 다시 만드는 경우입니다. A가 최신인지 확실하지
-않으면 두 노드의 쓰기를 막고 먼저 앱이 성공으로 응답한 주문부터 대조하세요.
+A를 남기고 B를 다시 만든다면 먼저 양쪽 쓰기를 멈추고 프록시를 닫으세요.
+B에만 남은 주문이 있으면 중단합니다. [재구성 순서](../README.ko.md#노드-다시-만들기)를 따르되,
+`teardown`이 실패하거나 [정리 검사](../sql/check-teardown.sql)에 `f`가 하나라도 있으면 B를 보존하세요.
+복제가 끊겨 있는 동안 `/writer`가 양쪽에서 503이 될 수 있습니다. 검사를 꺼서 우회하지 마세요.
 
-**B로 가는 연결을 끊습니다.** A에서 새 연결과 쓰기가 되는지 확인한 뒤 아래
-명령을 한 줄씩 실행하세요. 두 번째 명령을 실행하면 HAProxy가 A의 장애를 감지하지
-못합니다. 작업이 끝날 때까지 별도로 A를 지켜봐야 합니다.
+복사 뒤 `verify`로 두 사본을 대조하고 양쪽의 [점검 계정 권한](operations.ko.md#점검-전용-계정)을 복구하세요.
+`check --app-role orders_app --writer a`를 실행하고 앱 계정으로도 확인합니다.
+두 서버에서 `yes`를 받으려고 B에 쓰기 권한을 주지 마세요. 주문 기록과 권한을 확인할 때까지 경로를 닫아 둡니다.
 
-```sh
-echo "set server pgduet_writer/pgduet_b state maint" | sudo socat stdio /run/haproxy/pgduet.sock
-echo "disable health pgduet_writer/pgduet_a" | sudo socat stdio /run/haproxy/pgduet.sock
-```
-
-이제 [B를 다시 만듭니다](../README.ko.md#노드-다시-만들기). `teardown --yes --purge`가
-실패하거나 [check-teardown.sql](../sql/check-teardown.sql) 결과에 `f`가 하나라도
-있으면 B를 비우지 마세요. 구독이 사라진 동안 양쪽 `/writer`가 503을 반환합니다.
-
-**데이터와 접근 권한을 따로 확인합니다.** 복사가 끝나면 `verify`로 두 사본을
-비교하세요. `--purge`로 사라진 [점검 계정 권한](operations.ko.md#점검-전용-계정)도
-두 노드에서 복구합니다. 다음은 두 노드 모두 앱 쓰기를 허용하는 예제의 확인 명령입니다.
-각 요청에서 `yes`가 나오는지 보세요.
+`duet hold`를 보낸 뒤 `duet status`로 차단을 확인하세요. 아래 요청은 응답 헤더와 본문을
+보여 줍니다. B가 `writer_missing`을 반환하는지, 두 `/health`가 모두
+통과하는지 따로 봅니다. 이 명령은 경로를 열지 않습니다.
 
 ```sh
-curl -fsS http://192.0.2.11:8432/writer
-curl -fsS http://192.0.2.12:8432/writer
+curl -sS -i --max-time 5 http://192.0.2.11:8432/writer
+curl -sS -i --max-time 5 http://192.0.2.12:8432/writer
+curl -sS -i --max-time 5 http://192.0.2.11:8432/health
+curl -sS -i --max-time 5 http://192.0.2.12:8432/health
 ```
 
-`local_unavailable`이면 점검 계정의 접속과 조회 권한부터 확인하세요.
-[A에만 쓰는 구성](#쓰기-애플리케이션이-하나일-때)에서는 B의 `503`과 `writer_missing`이
-정상일 수 있습니다. 두 노드에서 `yes`를 받으려고 B에 쓰기 권한을 주지 마세요.
-`check --app-role orders_app --writer a`와 실제 앱 계정으로 확인하고 B는 `maint`로 둡니다.
+결과와 주문을 확인하고 나서 새로 `duet review`를 요청하세요.
 
-**A의 상태 검사를 다시 켭니다.** 실행한 뒤 HAProxy에서 A가 `UP`인지 확인하세요.
+### 기존 설정을 사용 중이라면
 
-```sh
-echo "enable health pgduet_writer/pgduet_a" | sudo socat stdio /run/haproxy/pgduet.sock
-```
+이전 예제는 A가 응답하지 않으면 요청을 B로 보냈습니다.
+[자동 전환 시험용 설정](../test/routing-automatic.cfg)은 지금도 `test/routing.sh haproxy`에서 그 동작을 재현합니다.
+운영자가 승인할 때까지 기다리지 않습니다. 아래 HAProxy 2.8.30 기록은 이 시험에 해당합니다. [시험 기록 읽기](../test/routing-automatic.ko.md)
 
-다음 명령은 두 노드에 쓰기를 허용하고 운영자가 B로 연결해도 된다고 판단했을 때만
-실행합니다. A에만 쓰는 경우에는 이 줄을 건너뛰세요.
-
-```sh
-echo "set server pgduet_writer/pgduet_b state ready" | sudo socat stdio /run/haproxy/pgduet.sock
-```
+앱의 접속 포트가 6432에서 **16432**로 바뀌었습니다. 이전 설정이 이미 실행 중이면 저장소를 업데이트해도 그대로 동작합니다.
+변경 전에 쓰기를 멈추고 이전 주소와 소켓, 열린 세션을 확인하세요.
+설정 검증에 실패하면 앱을 닫아 둔 채 원인을 확인합니다. 이전 설정을 다시
+불러오면 자동 전환도 함께 돌아옵니다.
 
 ## 쓰기 애플리케이션이 하나일 때
 
@@ -311,7 +325,7 @@ A가 멈춰도 B에는 쓰기 권한이 생기지 않습니다. B의 `/writer`�
 
 **A를 다시 켜면 어떻게 될까요?** A에 쓰기 권한이 남아 있다면 A의 `/writer`가
 다시 200을 반환할 수 있습니다. 운영자가 확인할 때까지 쓰기를 막아야 한다면
-A를 다시 켜기 전에 HAProxy에서 `maint`로 두고, 직접 접속 경로와 기존 세션도
+A를 다시 켜기 전에 `duet hold`로 경로를 닫고, 직접 접속 경로와 기존 세션도
 차단하세요. `/writer`는 계정 권한이 지나치게 넓은지 판단하지 않습니다.
 `check --app-role orders_app --writer a`로 양쪽 권한을 점검하세요.
 
@@ -371,7 +385,7 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA public
   스크립트를 썼습니다([로그](../test/results/routing-systemd257.log)). SIGKILL을 보내고 1.1초
   뒤에 `/writer`가 다시 200이 되었습니다.
 
-이 설정 파일은 CI에서 HAProxy 2.8.30으로 실행했습니다. 환경은 Ubuntu 24.04, Docker 28.0.4,
+자동 전환 시험용 설정을 CI에서 HAProxy 2.8.30으로 실행했습니다. 환경은 Ubuntu 24.04, Docker 28.0.4,
 PostgreSQL 16.16입니다([로그](../test/results/routing-x86_64-ci-docker.log)). 클라이언트는 쓰기마다
 새로 연결했습니다.
 
@@ -382,10 +396,9 @@ PostgreSQL 16.16입니다([로그](../test/results/routing-x86_64-ci-docker.log)
 | 계획에 따라 B에서 A로 되돌림 | 0.06초 | A에 남음 |
 
 각각 한 번씩 시험한 결과입니다. 시험이 끝났을 때 두 노드의 행은 서로 같았고, 행 수는 클라이언트가
-성공으로 확인한 쓰기 1564건보다 적지 않았습니다. 같은 CI 작업에서 systemd 255로 유닛도 실행했습니다. 고친 파일은
-`haproxy -c -f haproxy.cfg`로 검사하고, 사용하기 전에 양쪽 방향으로 옮기는 연습을 하세요.
+성공으로 확인한 쓰기 1564건보다 적지 않았습니다. 같은 CI 작업에서 systemd 255로 유닛도 실행했습니다. 이전 설정의 수치로 승인 후 복구 시간을 예측할 수 없습니다.
 
-실제 서버 두 대, 로드 밸런서 두 대, Podman, `socat`은 시험하지 않았습니다. 소켓 명령은 시험
+이 자동 전환 시험에서는 실제 서버 두 대, 로드 밸런서 두 대, Podman, `socat`을 사용하지 않았습니다. 소켓 명령은 시험
 스크립트가 `socat` 없이 직접 보냅니다.
 
 ```sh

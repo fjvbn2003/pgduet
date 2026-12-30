@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+- The [HAProxy example](docs/routing.md#haproxy) starts closed. It checks
+  both servers and requires explicit approval to send traffic to A. It
+  uses port `16432` instead of `6432` and requires Duet Lab's Lua script.
+  [The earlier file](test/routing-automatic.cfg) remains a test fixture.
+  Review the migration notes before changing an existing proxy.
+
 ### Checking a busy writer
 
 - The [monitoring example](docs/routing.md#the-account-it-uses) leaves

@@ -13,7 +13,9 @@ bin/pgduet check --json --timeout 5
 bin/pgduet check --prometheus --max-lag-bytes 16777216
 ```
 
-로드 밸런서가 노드를 고르게 하려면 `check` 결과 대신 [`pgduet serve`](routing.ko.md)를 쓰세요. 복제가 고장 나면 두 노드 모두 애플리케이션을 처리할 수 있어도 `check`는 전체를 실패로 판정합니다.
+[`pgduet serve`와 HAProxy](routing.ko.md#haproxy)로 운영자가 고른 A의 상태와
+복제 상태를 함께 확인하세요. 복제가 멈춰도 DB 자체는 쓰기를 받을 수 있습니다.
+예제는 한쪽 검사라도 실패하면 앱의 연결을 막고 재승인을 기다립니다.
 
 `check`는 기존 상태만 읽습니다. 실제 테스트 쓰기가 허용될 때 `status`를 사용합니다. 데이터 자체는 `verify`로 별도 비교합니다. 부하가 클 수 있으므로 쓰기가 적은 시간에 실행합니다.
 

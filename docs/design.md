@@ -246,8 +246,10 @@ occur during a rebuild.
 **No waiting for a returning node.** `/writer` does not hold a node back until it
 has caught up. That would need the peer's answer, and after a power loss at both
 sites each node would wait for the other one, for good if replication is broken.
-The balancer has to keep the clients where they are instead. The HAProxy example
-does that with a stick table.
+The [HAProxy example](routing.md#haproxy) also checks replication on both
+nodes. A failed check closes the route until both servers are healthy and an
+operator approves the selected destination. The earlier stick table belongs
+to the [automatic routing experiment](../test/routing-automatic.md).
 
 **Why a Python file.** bash cannot listen on a port. A one-line loop around `nc`
 depends on which of several incompatible `nc` programs is installed, serves one

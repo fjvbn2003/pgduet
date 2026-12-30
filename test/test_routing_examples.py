@@ -1,4 +1,4 @@
-"""The files in examples/routing/ are what docs/routing.md shows, and test/routing.sh can still fill them in."""
+"""Keep the operator example and the automatic routing experiment separate."""
 import io
 import re
 import subprocess
@@ -15,6 +15,7 @@ import balancer  # noqa: E402
 # In the order in which the document shows them.
 EXAMPLES = ("pgduet-serve.service", "haproxy.cfg")
 DOCS = ("docs/routing.md", "docs/routing.ko.md")
+AUTOMATIC_NOTES = ("test/routing-automatic.md", "test/routing-automatic.ko.md")
 
 
 def example(name):
@@ -29,6 +30,62 @@ class Documentation(unittest.TestCase):
             self.assertEqual(blocks, [example(name) for name in EXAMPLES], doc)
             for name in EXAMPLES:
                 self.assertIn("(../examples/routing/%s)" % name, text)
+
+    def test_one_destination_and_a_separate_approval(self):
+        cfg = example("haproxy.cfg")
+        lines = [line.strip() for line in cfg.splitlines() if line.strip() and not line.lstrip().startswith("#")]
+        servers = [line.split() for line in lines if line.startswith("server ")]
+        self.assertEqual([row[:3] for row in servers], [["server", "A", "192.0.2.11:5432"]])
+        self.assertIn("init-state fully-down", cfg)
+        self.assertIn("on-marked-down shutdown-sessions", cfg)
+        self.assertIn("lua-load /etc/duet-route/approval.lua pgduet", lines)
+        self.assertIn("tcp-request content reject unless { lua.duet-approved -m bool }", lines)
+        self.assertIn("http-check connect addr 192.0.2.12 port 8432", lines)
+        self.assertIn("http-check connect port 8432", lines)
+        self.assertEqual([line.split()[-1] for line in lines if line.startswith("http-check send ")],
+                         ["/health", "/writer", "/health", "/writer"])
+        self.assertEqual([line.split()[-1] for line in lines if line.startswith("http-check expect status ")],
+                         ["200", "503", "200", "200"])
+        self.assertEqual([line.split("string ")[1] for line in lines if line.startswith("http-check expect string ")],
+                         [r'"yes\n"', r'"no: writer_missing\n"', r'"yes\n"', r'"yes\n"'])
+        for doc in DOCS:
+            text = (ROOT / doc).read_text(encoding="utf-8")
+            self.assertIn("approval.lua", text)
+            self.assertIn("HELD", text)
+            self.assertIn("(../test/routing-automatic.cfg)", text)
+
+    def test_review_is_a_separate_operator_step(self):
+        for doc, experiment in zip(DOCS, AUTOMATIC_NOTES):
+            guide = (ROOT / doc).read_text(encoding="utf-8")
+            notes = (ROOT / experiment).read_text(encoding="utf-8")
+            self.assertIn(f"(../{experiment})", guide)
+            self.assertIn("(routing-automatic.cfg)", notes)
+            self.assertNotIn("disable health", guide)
+            self.assertNotIn("state ready", guide)
+            self.assertIn("`duet hold`", guide)
+            self.assertIn("`duet status`", guide)
+            self.assertIn("`duet review`", guide)
+            self.assertIn("`duet approve pgduet A <", guide)
+            self.assertIn("rehearse.py pgduet A --expiry", guide)
+            blocks = re.findall(r"^```sh\n(.*?)^```$", guide, re.S | re.M)
+            self.assertTrue(blocks)
+            for block in blocks:
+                self.assertNotIn("duet approve", block)
+                self.assertNotIn("duet review", block)
+
+    def test_rebuild_does_not_grant_access_or_send_approval(self):
+        for doc, heading in zip(DOCS, ("### Rebuild a node", "### 노드 다시 만들기")):
+            guide = (ROOT / doc).read_text(encoding="utf-8")
+            section = guide.split(heading, 1)[1].split("\n##", 1)[0]
+            for step in ("duet hold", "duet status", "teardown", "check-teardown.sql", "verify",
+                         "--app-role orders_app --writer a", "writer_missing", "duet review"):
+                self.assertIn(step, section, doc)
+            probes = re.findall(r"^```sh\n(.*?)^```$", section, re.S | re.M)
+            expected = [f"curl -sS -i --max-time 5 http://{host}:8432/{path}"
+                        for path in ("writer", "health") for host in ("192.0.2.11", "192.0.2.12")]
+            self.assertEqual(probes, ["\n".join(expected) + "\n"], doc)
+            self.assertLess(section.index("duet hold"), section.index(probes[0]))
+            self.assertLess(section.index(probes[0]), section.index("duet review"))
 
     def test_every_example_is_shown(self):
         self.assertEqual({p.name for p in (ROOT / "examples" / "routing").iterdir()}, set(EXAMPLES))
@@ -56,9 +113,9 @@ class Documentation(unittest.TestCase):
             for reason in reasons | {"local_unavailable", "local_stale", "check_failed", "check_stale"}:
                 self.assertIn("`%s`" % reason, text, doc)
 
-    def test_rebuild_separates_client_drain_checks_and_reopening(self):
+    def test_automatic_fixture_rebuild_separates_client_drain_checks_and_reopening(self):
         """Copying the check block alone must never put B back in service."""
-        for doc in DOCS:
+        for doc in AUTOMATIC_NOTES:
             text = (ROOT / doc).read_text(encoding="utf-8")
             blocks = re.findall(r"^```sh\n(.*?)^```$", text, re.S | re.M)
             drain = next(i for i, b in enumerate(blocks) if "disable health" in b)
@@ -82,9 +139,9 @@ class Documentation(unittest.TestCase):
             copy = text.index("bin/pgduet init --all --copy-schema", stop)
             self.assertIn("(sql/check-teardown.sql)", text[stop:copy], doc)
 
-    def test_the_commands_for_the_runtime_socket_are_the_tested_ones(self):
+    def test_automatic_fixture_the_commands_for_the_runtime_socket_are_the_tested_ones(self):
         script = (ROOT / "test" / "routing.sh").read_text(encoding="utf-8")
-        for doc in DOCS:
+        for doc in AUTOMATIC_NOTES:
             text = (ROOT / doc).read_text(encoding="utf-8")
             commands = re.findall(r'^echo "([^"]+)" \| ', text, re.M)
             self.assertGreater(len(commands), 4)
@@ -127,21 +184,30 @@ verify_unit examples/routing/pgduet-serve.service
                     self.assertEqual(run.returncode, expected, run.stderr[:512])
 
 
+def automatic_fixture():
+    return (ROOT / "test/routing-automatic.cfg").read_text(encoding="utf-8")
+
+
 class Replacements(unittest.TestCase):
     """The patterns of test/routing.sh, so that a changed example fails here and not first in CI."""
 
     def test_they_hit_as_often_as_the_script_says(self):
         script = (ROOT / "test" / "routing.sh").read_text(encoding="utf-8")
-        for name, count in zip(EXAMPLES, (3, 4)):
+        sources = [
+            ("$EX/" + EXAMPLES[0], example(EXAMPLES[0]), 3),
+            ("test/routing-automatic.cfg", automatic_fixture(), 4),
+        ]
+        self.assertNotIn("$EX/haproxy.cfg", script)
+        for name, source, count in sources:
             with self.subTest(example=name):
-                call = re.search(r"fill \$EX/%s (.*?)\)\" \|\|" % re.escape(name), script, re.S).group(1)
+                call = re.search(r"fill %s (.*?)\)\" \|\|" % re.escape(name), script, re.S).group(1)
                 patterns = re.findall(r'"([^"]*=>[^"]*\*\d)"', call)
                 self.assertEqual(len(patterns), count)
-                self.assertNotIn("192.0.2.", balancer.fill(example(name), patterns))
+                self.assertNotIn("192.0.2.", balancer.fill(source, patterns))
 
-    def test_a_changed_example_is_refused(self):
+    def test_a_changed_fixture_is_refused(self):
         with self.assertRaises(ValueError):
-            balancer.fill(example("haproxy.cfg"), ["192.0.2.11:5432=>x*3"])
+            balancer.fill(automatic_fixture(), ["192.0.2.11:5432=>x*3"])
 
 
 class ReservedConnections(unittest.TestCase):

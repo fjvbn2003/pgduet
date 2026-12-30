@@ -212,9 +212,9 @@ An order recorded only on B will be missing from the new copy.
    your application acknowledged. Stop if any are missing or if you cannot tell
    which copy to keep.
 
-   [Using HAProxy?](docs/routing.md#rebuild-a-node) Put B in maintenance and
-   confirm clients reach only A. Removing the subscriptions temporarily makes
-   both `/writer` endpoints return 503.
+   [Using HAProxy?](docs/routing.md#rebuild-a-node) Send `duet hold`.
+   Stop application writes and block direct access too. Both `/writer`
+   probes may return 503 during the rebuild. Leave the checks enabled.
 
 2. If B is new, create an empty database on it. **Inspect both targets**
    while replication is still in place.

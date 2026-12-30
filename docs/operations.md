@@ -13,7 +13,9 @@ bin/pgduet check --json --timeout 5
 bin/pgduet check --prometheus --max-lag-bytes 16777216
 ```
 
-To let a load balancer choose a node, use [`pgduet serve`](routing.md) and not the result of `check`. Broken replication fails `check` for the whole pair, although both nodes can still serve the application.
+Use [`pgduet serve` with HAProxy](routing.md#haproxy) to check both the
+selected writer and replication. Both databases may take writes after
+a cut. The sample route closes on a failed check and waits for approval.
 
 `check` reads existing state. Use `status` when an actual test write is acceptable. Run `verify` separately to compare data. It can be expensive. Plan for a quiet interval.
 

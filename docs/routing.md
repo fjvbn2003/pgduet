@@ -2,25 +2,19 @@
 
 [한국어](routing.ko.md) · [One application writer](operations.md#one-application-writer) · [Monitoring](operations.md) · [Overview](../README.md)
 
-Both nodes of a pgduet pair accept writes. An application should still use one of
-them at a time, because two sessions that change the same row on both nodes lose
-one of the changes. `pgduet serve` answers HTTP health checks about one node, so
-that a load balancer can keep all clients on one node and move them when that node
-cannot be used. `serve` only reads. It never changes a grant, a setting or a row.
+Both databases can accept writes. During a partition, updates to the same
+row at both sites can lose one change. The [HAProxy example](#haproxy)
+sends clients to one server chosen by the operator. If it fails, the proxy
+stops accepting connections. It never redirects them to the other server.
 
 ## Before you use it
 
-> - **Routing is not fencing.** A 503 stops new connections at the balancer. A
->   client that knows the server's address can still write there, and both nodes
->   go on accepting writes.
-> - **Both nodes normally answer 200.** That is not an error. The balancer has to
->   choose one node and stay with it, as the [HAProxy example](#haproxy) does. Do
->   not use round robin.
-> - **A move can cost data.** Read [what a move can cost](#what-a-move-can-cost)
->   first. If that is not acceptable, let a person make the move, with
->   [`--app-role`](#one-application-writer).
-> - Two balancers decide independently. If only one of them loses the first node,
->   clients write to both nodes at the same time.
+- `pgduet serve` checks the nodes. It changes no grants, settings or rows.
+- **Check which clients can reach PostgreSQL directly.** Include other
+  proxies and existing connections.
+- Without `--app-role`, both `/writer` probes can return 200. Enable the
+  [application login check](#one-application-writer) and review
+  [what a move can cost](#what-a-move-can-cost).
 
 ## Start it
 
@@ -42,7 +36,7 @@ then counts as failed. An IPv6 address goes in brackets, `--listen '[::1]:8432'`
 | Path | 200 when | Otherwise |
 | --- | --- | --- |
 | `/writer` | This node answered recently, is the node `--node` names, is not in recovery or read-only by default, and holds a complete copy. With `--app-role`, that role can also write here. | 503 |
-| `/health` | The pair passes the same checks as `pgduet check`. For alerts, not for routing. | 503 |
+| `/health` | The pair passes the same checks as `pgduet check`. Also checked on both sides by the proxy. | 503 |
 | `/state` | Always. JSON with both results, all reasons, the age of each answer and the lag. | |
 
 **Which response can the proxy use?** When we started the probe with both
@@ -60,10 +54,9 @@ write privileges could bypass that hold. Isolate those connections too.
 method 405, a request above 8 KiB 431, and one that takes longer than 5 s 408. At
 most 64 connections are open at a time. More are closed at once.
 
-**Broken replication does not change `/writer`.** Both nodes see a cut link. If
-both answered 503 for it, a pair that has lost its redundancy would become an
-outage. Alert on `/health` or on [`check`](operations.md#is-replication-healthy)
-instead.
+**A broken replication link can leave `/writer` at 200.** Use `/health` or
+[`check`](operations.md#is-replication-healthy) to detect it. This example
+closes the application route on a failed `/health` even if `/writer` still succeeds.
 
 A 503 names its reasons in the body and in `/state`.
 
@@ -132,13 +125,11 @@ If `PGDUET_PSQL` runs `psql` in a container, a client that hangs stays there whe
 
 ## What a move can cost
 
-The clients move from A to B because A cannot be used.
+Before redirecting writes from an unavailable A to B, account for these cases.
 
-- **Writes that A had committed but not sent are not on B.** They arrive when A
-  comes back with its data. If A is lost, they are lost. If replication was already
-  broken, these are all writes since it broke, and the balancer moves the clients all
-  the same. If you do not want that, put B into maintenance while `/health` reports a
-  fault ([commands](#move-the-clients-on-purpose)).
+- **Writes committed on A but never sent to B are missing on B.** Losing A
+  can lose those orders. [Close the previous route](#move-the-clients-on-purpose)
+  and check both acknowledged and unanswered requests.
 - **Rows changed on both sides keep one version.** If B changes a row whose last
   change on A had not arrived, the newer version wins when A returns and the
   other one goes to the [conflict log](../README.md#conflict-rules). Counters and
@@ -182,124 +173,154 @@ journalctl --user -u pgduet-serve     # one line each time an answer changes
 
 ## HAProxy
 
-The file is [haproxy.cfg](../examples/routing/haproxy.cfg).
+A answers again. Can the application take orders? Look at the
+[two-guest record](../test/results/ubuntu/approved-route.json) and
+[follow order 2](https://fjvbn2003.github.io/duet-lab/route.html?lang=en&step=1).
+A direct connection could still insert a row while the proxy was closed.
+
+[This configuration](../examples/routing/haproxy.cfg) listens on `127.0.0.1:16432`.
+**Only A gets application connections.** HAProxy probes B as well. A failed
+check on either side closes existing sessions and refuses new ones. The route
+stays `HELD` when both servers recover. Plan for downtime during maintenance too.
+
+1. Give both `serve` processes the same `--app-role orders_app`. Add the option
+   to the sample systemd units above. Check `pg_hba.conf` and firewall rules.
+   Block direct connections and drain any sessions that bypass the proxy.
+2. Expect `200` for both `/health` responses and A's `/writer`. B's `/writer`
+   must return `503` with `no: writer_missing`. A different 503 stops the review.
+   A missing grant on just one table is enough to produce that response.
+   [Check every grant](operations.md#one-application-writer) and try a write
+   as the application account to confirm that B refuses it.
+3. Look up both acknowledged and unanswered order IDs on both servers.
+   Keep retries and approval on hold until you can account for each request.
+
+### Rehearse the decision
+
+Tested with HAProxy 3.2.31 and Lua 5.4.9. Follow the [Duet Lab setup and operator steps](https://github.com/fjvbn2003/duet-lab/blob/957ee88004d012a9788ded8b22fd4506c4ae1f8b/examples/approved_route/README.md).
+Run these from the root of that checkout. The first command simulates the
+servers. The second prints a configuration. Neither alters a running service.
+
+```sh
+python3 -B examples/approved_route/rehearse.py pgduet A --expiry
+python3 -B examples/approved_route/config.py pgduet A --a 192.0.2.11 --b 192.0.2.12
+```
+
+The exercise waits 61 seconds after issuing a review number. Stop if the
+expired number opens the route, or if the same client session still works
+after the peer disappears and comes back.
+
+On a separate test host, replace the example addresses with your two server
+addresses. Verify the [approval script](https://github.com/fjvbn2003/duet-lab/blob/957ee88004d012a9788ded8b22fd4506c4ae1f8b/examples/approved_route/approval.lua) against the
+SHA-256 at the top of the configuration. Place it at `/etc/duet-route/approval.lua`.
+Limit access to `/run/duet-route` to the proxy and its administrators. HAProxy
+needs to create its socket there. Run `haproxy -c -f haproxy.cfg`. A missing
+script must fail validation. Keep the approval check in place.
 
 ```text
+# Start closed. Select one application destination. Only probe B, never route to it.
+# Setup and the rehearsal are in docs/routing.md and docs/routing.ko.md.
+# Requires HAProxy with Lua and the reviewed script from Duet Lab.
+# https://github.com/fjvbn2003/duet-lab/blob/957ee88004d012a9788ded8b22fd4506c4ae1f8b/examples/approved_route/approval.lua
+# SHA256  567e439a2966afe48dc30358a87c5b510eb0655d84bcc94ab2ea41a03daf4318
 global
-    maxconn 4096
-    stats socket /run/haproxy/pgduet.sock mode 600 level admin
+    stats socket /run/duet-route/pgduet.sock mode 600 level admin
+    tune.lua.bool-sample-conversion normal
+    lua-load /etc/duet-route/approval.lua pgduet
 
 defaults
     mode tcp
-    timeout connect 3s
-    timeout check 3s
+    retries 0
+    timeout connect 2s
+    timeout check 2s
     timeout client 1h
     timeout server 1h
 
-frontend pgduet
-    bind 127.0.0.1:6432
-    default_backend pgduet_writer
+frontend application
+    bind 127.0.0.1:16432
+    tcp-request content reject unless { lua.duet-approved -m bool }
+    default_backend pgduet
 
-# All clients use one node. They move when it fails and stay there when it returns.
-backend pgduet_writer
-    # One entry: the node in use. The size is above maxconn, so that it is never dropped.
-    stick-table type integer size 10k
-    stick on int(1)
-    option httpchk GET /writer
+backend pgduet
+    option httpchk
+    http-check connect addr 192.0.2.12 port 8432
+    http-check send meth GET uri /health
     http-check expect status 200
-    default-server check port 8432 inter 2s downinter 1s fall 2 rise 2 on-marked-down shutdown-sessions
-    server pgduet_a 192.0.2.11:5432
-    server pgduet_b 192.0.2.12:5432 backup
+    http-check expect hdr name content-length value -m str 4
+    http-check expect string "yes\n"
+    http-check connect addr 192.0.2.12 port 8432
+    http-check send meth GET uri /writer
+    http-check expect status 503
+    http-check expect hdr name content-length value -m str 19
+    http-check expect string "no: writer_missing\n"
+    http-check connect port 8432
+    http-check send meth GET uri /health
+    http-check expect status 200
+    http-check expect hdr name content-length value -m str 4
+    http-check expect string "yes\n"
+    http-check connect port 8432
+    http-check send meth GET uri /writer
+    http-check expect status 200
+    http-check expect hdr name content-length value -m str 4
+    http-check expect string "yes\n"
+    server A 192.0.2.11:5432 check init-state fully-down inter 2s fall 1 rise 2 on-marked-down shutdown-sessions
 ```
 
-- `pgduet_a` gets the clients at the start. When it fails, `pgduet_b` gets them. The
-  stick table remembers the node in use, so **the clients stay on B when A returns**.
-  A `backup` server without the table would send new clients back to A at once,
-  while sessions on B are still open.
-- **HAProxy forgets the table when it is started again or reloaded.** If the clients
-  are on B then, move the word `backup` from the line of B to the line of A first.
-  Otherwise new clients go to A.
-- `on-marked-down shutdown-sessions` closes the sessions to the failed node, so that
-  no client goes on writing there.
-- Keep `fall` at 2 or more. One lost probe is a short 503, and with `fall 1` that is
-  enough to move all clients.
-- HAProxy also takes a node out when its `serve` does not answer, although the
-  database works. The systemd unit starts `serve` again 1 s after a crash, in time for
-  the next check. Before you stop it for longer, send `disable health` for that node as
-  in [Rebuild a node](#rebuild-a-node).
-- Do not add `option redispatch`. It sends a client to the other node before the
-  first one counts as failed.
-- If neither node answers 200, new connections are refused.
-- PostgreSQL sees the balancer's address as the client. Allow that address in
-  `pg_hba.conf`.
-- Bind it where the applications run, or on an address only they can reach.
+Send `duet status` to the admin socket at `/run/duet-route/pgduet.sock`.
+In `HELD pgduet A 192.0.2.11:5432 healthy`, `healthy` reports the
+checks and `HELD` still refuses clients. After the checks above, the operator
+can request `duet review`. Read back the destination. Only if it matches,
+send `duet approve pgduet A <new number>` within 60 seconds. An open
+route stays open past 60 seconds. Use `duet hold` to close it.
 
-Another balancer has to do the same three things: use one node, keep it when the
-other one returns, and close the sessions to a node that failed.
+The example has no TLS. Checks may miss a short outage between samples.
+Start a fresh review after a restart. Overlapping proxy processes were
+outside this test.
 
 ### Move the clients on purpose
 
-This is also the way back to A after a failure. Check that replication is healthy,
-and wait until both nodes have everything. For a move without conflicts stop the
-application's writes before `wait`.
-
-```sh
-bin/pgduet check
-bin/pgduet wait --timeout 60
-echo "set server pgduet_writer/pgduet_b state maint" | sudo socat stdio /run/haproxy/pgduet.sock
-echo "set server pgduet_writer/pgduet_b state ready" | sudo socat stdio /run/haproxy/pgduet.sock
-```
-
-The first command closes the sessions to B and sends the clients to A. Send the
-second one when they have arrived. The clients then stay on A.
+To move from A to B, pause new requests and send `duet hold` to the proxy.
+Stop the old proxy and clear any sessions. Compare both copies, grants and
+order IDs. Revoke write access on A before granting it on B. Select B in
+the generator and start a single proxy. Check the new destination and both
+sets of responses before asking for fresh approval.
 
 ### Rebuild a node
 
-This example keeps A and replaces B. If you are unsure which copy to keep,
-stop writes on both nodes and reconcile the orders your application acknowledged.
+To keep A and rebuild B, stop writes to both and hold the route. Stop if B
+has orders missing on A. Follow the [rebuild procedure](../README.md#rebuilding-a-node).
+Preserve B if teardown fails or [check-teardown.sql](../sql/check-teardown.sql)
+returns any `f`. Both `/writer` endpoints may return 503 while the subscriptions
+are gone. Keep the checks enabled.
 
-**Drain B.** Confirm that new connections and writes reach A. Run these
-commands one at a time. After the second command HAProxy cannot detect a
-failure of A. Monitor A separately until you turn its checks back on.
+Compare the copies with `verify`. Restore the [monitoring grants](operations.md#separate-monitoring-account)
+on both nodes. Run `check --app-role orders_app --writer a` and test with the
+application login. Never grant access on B to get two `yes` responses.
+Keep the route closed until both the orders and the grants check out.
 
-```sh
-echo "set server pgduet_writer/pgduet_b state maint" | sudo socat stdio /run/haproxy/pgduet.sock
-echo "disable health pgduet_writer/pgduet_a" | sudo socat stdio /run/haproxy/pgduet.sock
-```
-
-Follow the [rebuild procedure](../README.md#rebuilding-a-node). Leave B intact
-if `teardown --yes --purge` fails or [check-teardown.sql](../sql/check-teardown.sql)
-returns any `f`. Both `/writer` endpoints return 503 while the subscriptions
-are absent.
-
-**Check the data and the grants separately.** Compare both copies with
-`verify` after the copy finishes. Restore the [monitoring grants](operations.md#separate-monitoring-account)
-that `--purge` removed on both nodes. In the example where both nodes accept
-application writes, each of these requests should print `yes`.
+Send `duet hold` and check `duet status` first. Inspect both headers and bodies below.
+Expect `writer_missing` on B and both `/health` checks to pass.
+These requests leave the route closed.
 
 ```sh
-curl -fsS http://192.0.2.11:8432/writer
-curl -fsS http://192.0.2.12:8432/writer
+curl -sS -i --max-time 5 http://192.0.2.11:8432/writer
+curl -sS -i --max-time 5 http://192.0.2.12:8432/writer
+curl -sS -i --max-time 5 http://192.0.2.11:8432/health
+curl -sS -i --max-time 5 http://192.0.2.12:8432/health
 ```
 
-For `local_unavailable`, check that the monitoring login can connect and
-read its tables. If [only A takes application writes](#one-application-writer),
-a `503` with `writer_missing` on B can be correct. Never grant access to B
-just to get two `yes` responses. Run `check --app-role orders_app --writer a`,
-test with the application login and leave B in `maint`.
+Request a new `duet review` only after reconciling the results and orders.
 
-**Resume checks on A.** Confirm that HAProxy marks A `UP`.
+### If you already use the earlier file
 
-```sh
-echo "enable health pgduet_writer/pgduet_a" | sudo socat stdio /run/haproxy/pgduet.sock
-```
+The earlier example sent connections to B when A stopped answering.
+`test/routing.sh haproxy` still reproduces that behavior with the
+[automatic routing fixture](../test/routing-automatic.cfg). It does not wait
+for approval. The HAProxy 2.8.30 results below refer to that experiment. [Reading the old logs](../test/routing-automatic.md)
 
-Only run the next command if you allow writes on both nodes and the
-operator has cleared B for traffic. Skip it if only A takes writes.
-
-```sh
-echo "set server pgduet_writer/pgduet_b state ready" | sudo socat stdio /run/haproxy/pgduet.sock
-```
+The new listener uses port **16432** in place of 6432. Updating a checkout will not replace a
+running proxy. Pause writes and inventory the old listeners, sockets and
+sessions first. If validation fails, stay closed and investigate. Restoring
+the previous file would also restore automatic redirection.
 
 ## One application writer
 
@@ -317,8 +338,8 @@ An outage on A grants no rights on B. B still answers `503` with
 to confirm that a direct write to B also fails.
 
 **What if A restarts?** If the grant is still in place, `/writer` on A can
-turn 200 again. To keep writes closed pending operator review, put A in
-`maint` before restarting it and block direct connections and existing
+turn 200 again. To keep writes closed pending operator review, send `duet hold`
+before restarting A and block direct connections and existing
 sessions as well. Use `check --app-role orders_app --writer a` to audit
 both nodes for excessive grants. `/writer` does not check for those.
 
@@ -380,7 +401,7 @@ shows one run each with PostgreSQL 16.16 and 19.0 on one arm64 machine with Dock
   stand-in for `psql` ([log](../test/results/routing-systemd257.log)). After SIGKILL
   `/writer` was 200 again after 1.1 s.
 
-HAProxy 2.8.30 ran with this file in CI, on Ubuntu 24.04 with Docker 28.0.4 and
+HAProxy 2.8.30 ran with the automatic routing fixture in CI, on Ubuntu 24.04 with Docker 28.0.4 and
 PostgreSQL 16.16 ([log](../test/results/routing-x86_64-ci-docker.log)). A client
 opened a new connection for every write:
 
@@ -392,11 +413,10 @@ opened a new connection for every write:
 
 These are single trials. At the end both nodes held the same rows, and no fewer than
 the 1564 writes that the clients saw accepted. The same job started the systemd unit
-with systemd 255. Check your own copy with `haproxy -c -f haproxy.cfg` and rehearse a
-move in both directions before you use it.
+with systemd 255. These timings do not predict recovery time with approval.
 
-Not tested: two real servers, two balancers, Podman, `socat` (the test sends the same
-commands to the socket itself).
+This automatic routing experiment used one host and one proxy. It did not use
+Podman or `socat`. The script spoke to the socket directly.
 
 ```sh
 test/routing.sh                  # both parts
