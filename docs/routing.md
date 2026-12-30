@@ -45,6 +45,17 @@ then counts as failed. An IPv6 address goes in brackets, `--listen '[::1]:8432'`
 | `/health` | The pair passes the same checks as `pgduet check`. For alerts, not for routing. | 503 |
 | `/state` | Always. JSON with both results, all reasons, the age of each answer and the lag. | |
 
+**Which response can the proxy use?** When we started the probe with both
+databases unreachable, `/writer` and `/health` returned 503. `/state` returned
+200 with `writer.ready` and `health.ready` both false. A monitor that checks
+only the status code of `/state` would have sent traffic to a failed node.
+
+Use `/writer` to check the **already selected** server. An operator still
+decides which server can receive writes. In the
+[two-guest exercise](../test/results/ubuntu/approved-route.json)
+the server recovered before the proxy reopened. A direct connection with
+write privileges could bypass that hold. Isolate those connections too.
+
 `GET`, `HEAD` and `OPTIONS` get the same status. Another path is 404, another
 method 405, a request above 8 KiB 431, and one that takes longer than 5 s 408. At
 most 64 connections are open at a time. More are closed at once.

@@ -321,6 +321,17 @@ arm64와 amd64 Docker, 서로 다른 물리 호스트의 Rocky Linux VM 한 쌍�
 
 ## 시험
 
+**HAProxy를 닫아도 주문이 들어올 수 있을까요?** 앱이 쓰기 권한을 가진 채 DB에
+직접 연결할 수 있으면 가능합니다. [VM 두 대에서 주문을 넣어 본 기록](test/results/ubuntu/approved-route.json)을
+보세요. PostgreSQL 16.16과 19.0에서 한 번씩 시험했습니다. 두 시험 모두 경로를 닫은 동안
+프록시가 새 연결 175건을 거절했습니다. 그런데 쓰기 권한이 있는 서버에 직접 접속하면
+행이 들어갔습니다. A와 B에서 직접 쓴 행은 각각 롤백했습니다. 마지막에 두 서버에서
+확인한 주문 번호는 1, 2, 3이었습니다. 전환 전에 [프록시를 거치지 않는 경로](docs/routing.ko.md)도 확인하세요.
+
+별도로 PostgreSQL 16.16에서 [통신 단절](test/results/ubuntu/two-guest.json)과
+[순차 재부팅](test/results/ubuntu/rolling-reboot.json)을 시험했습니다.
+재부팅할 때마다 두 서버에서 직전 값을 읽었습니다. PostgreSQL 서비스 유닛은 시험용으로 만들었습니다.
+
 `test/run.sh`는 `postgres:16` 컨테이너 두 개를 띄우고(이미지를 내려받지는 않습니다) 아래 시나리오를 실행합니다. 시나리오마다 마지막에 두 노드의 모든 관리 대상 테이블의 내용 해시를 비교합니다. `PGDUET_PG_VERSION=18 test/run.sh`는 `postgres:18`을 쓰고, `PGDUET_PG_VERSION_B`로 노드 B의 버전을 따로 줄 수 있습니다. 해당 버전에서 성립하지 않는 검사는 이유와 함께 건너뛴 것으로 보고합니다. CI는 지원하는 모든 버전과 서로 다른 버전 네 쌍에서 이 묶음을 돌립니다([docs/versions.md](docs/versions.md)).
 
 | 시험 | 시나리오 |

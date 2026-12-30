@@ -432,6 +432,19 @@ PostgreSQL 16; on 17, 18 and 19 only the test suite has run
 
 ## Tests
 
+**Can a client still write while HAProxy is closed?** Yes, if it can reach
+the database directly with a role that still has write access. In the
+[two-VM order drill](test/results/ubuntu/approved-route.json) we ran PostgreSQL
+16.16 and 19.0 separately. On each version the proxy turned away 175 test
+connections while held. A direct insert on the authorized server still worked.
+We rolled it back on each side. Both servers ended with orders 1, 2 and 3.
+Check [the other ways into the database](docs/routing.md) before switching.
+
+The [partition](test/results/ubuntu/two-guest.json) and
+[rolling reboot](test/results/ubuntu/rolling-reboot.json) used a different
+16.16 pair. Both servers returned the previous value after each guest restarted.
+The PostgreSQL service unit was part of the test setup.
+
 `test/run.sh` starts two `postgres:16` containers (it never pulls an image) and
 runs the scenarios below. Each scenario ends by comparing a content hash of
 every managed table on both nodes. `PGDUET_PG_VERSION=18 test/run.sh` uses

@@ -1,0 +1,104 @@
+{
+  "engine": "postgres",
+  "tool": "pgduet",
+  "started": "2026-12-30T11:45:54+00:00",
+  "guests": 2,
+  "os": "Ubuntu 24.04",
+  "runtime": "rootless Podman 4.9.3",
+  "effective_policy": "operator-managed",
+  "quadlet": true,
+  "observations": [
+    {
+      "event": "migration",
+      "read_before_write": [
+        "v1",
+        "v1"
+      ],
+      "read_after_write": [
+        "v2",
+        "v2"
+      ],
+      "check": {
+        "schema": 1,
+        "tool": "pgduet",
+        "healthy": true,
+        "nodes": {
+          "a": true,
+          "b": true
+        },
+        "reasons": [],
+        "metrics": {
+          "lag_bytes": 0,
+          "retained_wal_bytes": 3584
+        }
+      },
+      "verified": true
+    },
+    {
+      "event": "reboot_b",
+      "read_before_write": [
+        "v2",
+        "v2"
+      ],
+      "read_after_write": [
+        "v3",
+        "v3"
+      ],
+      "check": {
+        "schema": 1,
+        "tool": "pgduet",
+        "healthy": true,
+        "nodes": {
+          "a": true,
+          "b": true
+        },
+        "reasons": [],
+        "metrics": {
+          "lag_bytes": 0,
+          "retained_wal_bytes": 56
+        }
+      },
+      "verified": true,
+      "boot_id_changed": true,
+      "ssh_boot_id_observed_ms": 158191
+    },
+    {
+      "event": "reboot_a",
+      "read_before_write": [
+        "v3",
+        "v3"
+      ],
+      "read_after_write": [
+        "v4",
+        "v4"
+      ],
+      "check": {
+        "schema": 1,
+        "tool": "pgduet",
+        "healthy": true,
+        "nodes": {
+          "a": true,
+          "b": true
+        },
+        "reasons": [],
+        "metrics": {
+          "lag_bytes": 0,
+          "retained_wal_bytes": 176
+        }
+      },
+      "verified": true,
+      "boot_id_changed": true,
+      "ssh_boot_id_observed_ms": 21223
+    }
+  ],
+  "source_sha256": "5dbc8316dc5a6442ea3d156e1707e99312acd66eb48c4b6f3fb71bae198be0c3",
+  "sql_sha256": "eb9f9a2ee9c37203776c5f6e57d8443bfe5b10d4c29b6003025885cfbc4cba08",
+  "quadlet_source": "fixture for an initialized PostgreSQL volume",
+  "server_version": "16.16",
+  "pinned": "docker.io/library/postgres@sha256:3950ad7c3148ca2175ef1b6c36c9efbf78957ae8fbe8b3a5d7c35af50500382f",
+  "source": "37f1683c0bf5362870ae40542f33aeabfe23f32d",
+  "finished": "2026-12-30T11:53:44+00:00",
+  "post_reboot_promtool": true,
+  "architecture": "amd64",
+  "transport": "WireGuard"
+}
