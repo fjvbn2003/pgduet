@@ -202,40 +202,70 @@ Details and the reasoning behind each rule: [docs/design.md](docs/design.md).
 
 ## Rebuilding a node
 
-Use this when one node lost its data, was replaced, or its replication slot on
-the other node was invalidated (`pgduet status` then says the peer "must be
-rebuilt"; this happens when the nodes are apart for longer than
-`max_slot_wal_keep_size` of WAL allows). Node A below is the node that keeps
-its data; node B is rebuilt from it. Node A keeps serving reads and writes the
-whole time.
+Use this procedure when B has lost its database or a replication slot has
+been invalidated. **A is the source. You will replace the database on B.**
+An order recorded only on B will be missing from the new copy.
 
-1. If node B still has writes that node A has not received (for example after
-   an invalidated slot: only the A to B direction is broken), let them reach A
-   first: B to A still works, and `pgduet status` on A shows when B's last
-   heartbeat arrived. Anything not on A when you continue is lost.
+1. Block writes to B and drain existing sessions. Check both server addresses
+   and database names. Back up the remaining data and save the conflict log.
+   If B can still send changes to A, let it catch up. Compare A with the writes
+   your application acknowledged. Stop if any are missing or if you cannot tell
+   which copy to keep.
 
-   If a load balancer uses [`pgduet serve`](docs/routing.md#rebuild-a-node), first
-   tell it to keep the clients on A. Both nodes answer 503 until `init` finishes.
+   [Using HAProxy?](docs/routing.md#rebuild-a-node) Put B in maintenance and
+   confirm clients reach only A. Removing the subscriptions temporarily makes
+   both `/writer` endpoints return 503.
 
-2. Make sure the database exists on node B (create an empty one if B is new),
-   then remove replication from both nodes. Save the conflict log first if you
-   need it: `--purge` drops it.
+2. If B is new, create an empty database on it. **Inspect both targets**
+   while replication is still in place.
+
+   ```sh
+   bin/pgduet teardown --purge --dry-run
+   ```
+
+   Expect `ID 1` on an installed A and `ID 2` on an installed B. A fresh B
+   may say `pgduet is absent`. This checks for pgduet only. Inspect the
+   server address, database name and tables yourself. Every pgduet pair
+   uses the same two IDs. Check where each subscription connects. If
+   the preview flags an [unexpected slot or publication](docs/operations.md#when-the-subscription-points-to-another-slot), find out who
+   uses it before making changes.
+
+   The pgduet in [Duet Lab RC2](https://github.com/fjvbn2003/duet-lab/blob/v0.1.0-rc.2/clients.lock.json)
+   also prints `0.1.0` but predates this check. If you get
+   `unknown option --dry-run`, do not drop that flag and try again. Take
+   the CLI and SQL from the same revision as these instructions and test
+   them on an isolated pair first.
+
+   Only proceed with operator approval after checking both targets.
+   This removes subscriptions, pgduet columns and the conflict log.
 
    ```sh
    bin/pgduet teardown --yes --purge
    ```
 
-   Teardown also drops a replication slot `pgduet_sub` that nobody uses any
-   more (the one the lost node B used on A); otherwise it would hold WAL
-   forever and `init` would refuse to start.
-3. Empty node B's database (drop and create it), then set it up from A:
+   **If this fails, leave B intact.** The subscriptions may already be gone.
+   A probe reading `pgduet.node` or `pgduet.managed` can delay the final schema
+   removal. The command allows about five seconds for those locks. If it runs
+   out of attempts, find out what the blocking session is doing.
+
+   After a successful exit, run [this read-only query](sql/check-teardown.sql)
+   in the target database on each node. Both rows must show `t` for `no_schema`,
+   `no_subscription`, `no_publications` and `no_slot`. If `no_slot` is `f`,
+   check whether another database on that server owns `pgduet_sub`. These
+   results cannot tell you whether A has every order.
+
+3. Recheck that A is the source. Empty **only the target database on B**,
+   then copy the schema and data from A. If the original setup covered a
+   subset of tables, use the same `--tables` list.
 
    ```sh
-   bin/pgduet init --all --copy-schema      # or --tables ... as the first time
+   bin/pgduet init --all --copy-schema
    ```
 
-   As with the first setup, write only to node A until `init` finishes.
-4. Check with `bin/pgduet verify --wait 60`.
+4. Pause application writes for the comparison. Run `bin/pgduet verify --wait 60 --fk`
+   and compare the [acknowledged request IDs](docs/routing.md#two-successes-two-rows-which-order-is-missing) with each copy.
+   Keep B isolated if anything differs. If [only A takes writes](docs/operations.md#one-application-writer),
+   restore the monitoring grants without giving the application write access to B.
 
 Measured on two VMs ([docs/scenarios.md](docs/scenarios.md)): steps 2 to 4
 took 12 to 16 seconds for 400,000 rows with no other load (s3b). With 205,000

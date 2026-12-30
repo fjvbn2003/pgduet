@@ -2,6 +2,33 @@
 
 ## [Unreleased]
 
+### Checking a busy writer
+
+- The [monitoring example](docs/routing.md#the-account-it-uses) leaves
+  five reserved connections for overlapping probes. The routing test
+  holds every ordinary connection before it checks the two logins.
+
+### Rebuilding a node
+
+- Inspect both databases before removing either subscription. A duplicate
+  or swapped node, an unreachable or read-only peer, and an unexpected
+  replication object in a replacement database all stop `teardown`.
+  Check the subscription's slot and publications as well. Dropping a
+  subscription can remove a slot on the other server.
+  Use `teardown --purge --dry-run` to inspect both targets without
+  stopping replication. The check recognizes an unconfigured
+  replacement but does not inspect the data it holds.
+- `teardown --purge` can run while a health check reads the registry.
+  Take both metadata locks together before removing the schema. Retry
+  only the lock acquisition for about five seconds, then report the
+  affected node. A failed slot or schema check now stops teardown.
+- Before replacing a database, run [the inspection query](sql/check-teardown.sql)
+  on both nodes. The [rebuild instructions](README.md#rebuilding-a-node)
+  explain when to stop.
+- The HAProxy test checks the ID of each acknowledged write on both
+  nodes before and after the rebuild. A matching row count could hide
+  a lost write behind a request that timed out and still committed.
+
 ### Health checks for load balancers
 
 - `serve --node a|b`: read-only HTTP checks about one node on `/writer`, `/health`

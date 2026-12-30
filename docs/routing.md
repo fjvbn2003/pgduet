@@ -85,16 +85,24 @@ is also a command, `pgduet check --node a`, which exits 0 or 1.
 
 ### The account it uses
 
-Give `serve` the [monitoring account](operations.md#separate-monitoring-account),
-not the one that set pgduet up. When the application has taken every connection, an
-ordinary account cannot connect either, and a node that works would answer 503. Set
-aside connections for it (PostgreSQL 16 or later, `reserved_connections` needs a
-restart):
+Run `serve` with a [separate monitoring login](operations.md#separate-monitoring-account).
+If the application fills the connection pool on the server, an ordinary
+monitor cannot connect either. A healthy server can then answer 503.
+
+In our two-node test, the writer probe on A can overlap with the pair
+checks from A and B. With three reserved slots we saw all three probes
+refused together. This example leaves two more slots for overlap during
+login. [PostgreSQL applies the setting at restart](https://www.postgresql.org/docs/16/runtime-config-connection.html#GUC-RESERVED-CONNECTIONS).
 
 ```sql
-ALTER SYSTEM SET reserved_connections = 3;
-GRANT pg_use_reserved_connections TO orders_monitor;   -- the login that serve uses
+ALTER SYSTEM SET reserved_connections = 5;
+GRANT pg_use_reserved_connections TO orders_monitor;
 ```
+
+With `max_connections = 40` and three superuser slots that leaves 32
+ordinary connections. Size the pool for your own traffic. Test with the
+ordinary slots full and watch the server log for rejected probes. A 200
+from `/writer` still says nothing about space for the next client.
 
 If `PGDUET_PSQL` runs `psql` in a container, a client that hangs stays there when
 `serve` gives up on it. Limit it inside as well:
@@ -236,40 +244,72 @@ second one when they have arrived. The clients then stay on A.
 
 ### Rebuild a node
 
-`pgduet teardown` removes the subscription on both nodes, so **both answer 503**
-until `init` has finished. Before you [rebuild B](../README.md#rebuilding-a-node),
-tell HAProxy to keep the clients on A without asking:
+This example keeps A and replaces B. If you are unsure which copy to keep,
+stop writes on both nodes and reconcile the orders your application acknowledged.
+
+**Drain B.** Confirm that new connections and writes reach A. Run these
+commands one at a time. After the second command HAProxy cannot detect a
+failure of A. Monitor A separately until you turn its checks back on.
 
 ```sh
 echo "set server pgduet_writer/pgduet_b state maint" | sudo socat stdio /run/haproxy/pgduet.sock
 echo "disable health pgduet_writer/pgduet_a" | sudo socat stdio /run/haproxy/pgduet.sock
-# teardown, empty B, init and verify, as described there
-# grant the monitoring account its rights on the pgduet schema again, on both nodes
-curl http://192.0.2.11:8432/writer      # go on only when both say yes
-curl http://192.0.2.12:8432/writer
+```
+
+Follow the [rebuild procedure](../README.md#rebuilding-a-node). Leave B intact
+if `teardown --yes --purge` fails or [check-teardown.sql](../sql/check-teardown.sql)
+returns any `f`. Both `/writer` endpoints return 503 while the subscriptions
+are absent.
+
+**Check the data and the grants separately.** Compare both copies with
+`verify` after the copy finishes. Restore the [monitoring grants](operations.md#separate-monitoring-account)
+that `--purge` removed on both nodes. In the example where both nodes accept
+application writes, each of these requests should print `yes`.
+
+```sh
+curl -fsS http://192.0.2.11:8432/writer
+curl -fsS http://192.0.2.12:8432/writer
+```
+
+For `local_unavailable`, check that the monitoring login can connect and
+read its tables. If [only A takes application writes](#one-application-writer),
+a `503` with `writer_missing` on B can be correct. Never grant access to B
+just to get two `yes` responses. Run `check --app-role orders_app --writer a`,
+test with the application login and leave B in `maint`.
+
+**Resume checks on A.** Confirm that HAProxy marks A `UP`.
+
+```sh
 echo "enable health pgduet_writer/pgduet_a" | sudo socat stdio /run/haproxy/pgduet.sock
+```
+
+Only run the next command if you allow writes on both nodes and the
+operator has cleared B for traffic. Skip it if only A takes writes.
+
+```sh
 echo "set server pgduet_writer/pgduet_b state ready" | sudo socat stdio /run/haproxy/pgduet.sock
 ```
 
-While its checks are disabled, HAProxy does not notice that A fails.
-`teardown --purge` also removes the [grants of the monitoring
-account](operations.md#separate-monitoring-account). Without them `/writer` stays 503
-(`local_unavailable`) on both nodes, and `enable health` would then take A out.
-
 ## One application writer
 
-With [grants on one side only](operations.md#one-application-writer), start both
-`serve` with `--app-role` and the login of the application:
+Suppose [only A grants write access](operations.md#one-application-writer)
+to `orders_app`. Give both `serve` processes that application login to
+check. Run one line on each server, using its own node letter.
 
 ```sh
 bin/pgduet --config pgduet.conf serve --node a --app-role orders_app
+bin/pgduet --config pgduet.conf serve --node b --app-role orders_app
 ```
 
-`/writer` is then 200 only where this role may write to every managed table. The
-clients follow the grants: revoke on A, wait, grant on B. If A fails, no node is
-offered until a person has granted the role its rights on B. Nothing moves on its
-own, neither forward nor back. `/writer` does not look for grants that are too wide.
-Run `check --app-role orders_app --writer a` for that.
+An outage on A grants no rights on B. B still answers `503` with
+`writer_missing` on `/writer`. [Test with the application login](../test/results/application-writer.md)
+to confirm that a direct write to B also fails.
+
+**What if A restarts?** If the grant is still in place, `/writer` on A can
+turn 200 again. To keep writes closed pending operator review, put A in
+`maint` before restarting it and block direct connections and existing
+sessions as well. Use `check --app-role orders_app --writer a` to audit
+both nodes for excessive grants. `/writer` does not check for those.
 
 **A new managed table without a grant closes the node** and ends its sessions. Let
 new tables have their grants from the start. Run this on the node the application
@@ -280,6 +320,24 @@ other grants:
 ALTER DEFAULT PRIVILEGES IN SCHEMA public
     GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO orders_app;
 ```
+
+## Two successes, two rows. Which order is missing?
+
+Suppose the app sends three orders. It gets two successful replies, and B
+holds two orders. Can you send traffic to B?
+
+![The app saw success for requests 1 and 3. B has 1 and 2, including the request that timed out.](requests.svg)
+
+**Find order 3 first.** You told the customer it went through, but B has no
+record of it. Keep B isolated and compare A with the application log.
+Order 2 already exists. Retrying it with a new ID could place a second order.
+
+`pgduet verify` compares A with B. If both copies lost order 3, you need an
+independent record of the replies to spot the loss. The [routing test](../test/routing.sh)
+numbers each request from its reconnecting client. Once replication catches up,
+and again after rebuilding B, it checks that each acknowledged ID appears
+exactly once on each node. The [comparison tests](../test/test_routing_examples.py)
+include the example above and reject it even though the totals match.
 
 ## What was tested
 

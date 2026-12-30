@@ -168,6 +168,30 @@ bin/pgduet purge --dry-run --tombstones '30 days' --conflicts '90 days'
 
 Schedule one change at a time across the pair. A DDL change can succeed on only one side (exit 3). Inspect both schemas before retrying. With exit 1 read the message: the SQL either failed on A and changed nothing, or is in place on both nodes and only the trigger regeneration failed. In the second case do not repeat the SQL. Remove the cause and run `bin/pgduet upgrade`. Upgrade installed SQL objects with `bin/pgduet upgrade` during a maintenance window after taking backups to get the SQL-side retention checks.
 
+### When the subscription points to another slot
+
+If `teardown --purge --dry-run` reports `unexpected slot or publication`, run
+this query in the affected database. It leaves out the connection string,
+which can contain a password.
+
+```sql
+SELECT subenabled, subslotname, subpublications
+FROM pg_catalog.pg_subscription
+WHERE subdbid = (SELECT oid FROM pg_catalog.pg_database
+                 WHERE datname = pg_catalog.current_database())
+  AND subname = 'pgduet_sub';
+```
+
+On a working pair, expect one row with `t`, `pgduet_sub` and
+`{pgduet_pub,pgduet_pub_meta}`. The two publications can appear in either
+order. If you see a slot such as `inventory_reader`, stop. Dropping the
+subscription [can remove that slot on the other server](https://www.postgresql.org/docs/16/sql-dropsubscription.html).
+
+If the query returns no rows or the slot name is blank, check whether
+someone already started teardown. A slot can outlive its subscription.
+Compare the maintenance log with [the checks on both servers](../sql/check-teardown.sql)
+and find out which process uses the slot before you proceed.
+
 ## Drop a managed table
 
 A change to a table that the receiving node has already dropped stops its apply

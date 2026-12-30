@@ -84,16 +84,23 @@ HTTP 요청은 마지막 결과만 읽고 새 조회를 시작하지 않습니�
 
 ### 조회에 쓰는 계정
 
-`serve`에는 pgduet을 설치한 계정이 아니라 [점검 전용
-계정](operations.ko.md#점검-전용-계정)을 주세요. 애플리케이션이 연결을 모두 차지하면 일반
-계정으로는 조회도 연결할 수 없어서, 멀쩡한 노드가 503을 답합니다. 이 계정이 쓸 연결을 따로
-남겨 두세요. PostgreSQL 16 이상에서 가능하고, `reserved_connections`는 재시작해야
-적용됩니다.
+`serve`는 [점검 전용 계정](operations.ko.md#점검-전용-계정)으로 실행하세요.
+앱이 일반 연결을 다 쓰면 점검 계정도 접속하지 못해, 서버가 정상인데도
+`/writer`가 503을 보낼 수 있습니다.
+
+두 노드에서 `serve`를 실행하면 A의 쓰기 점검과 양쪽의 복제 점검이 한꺼번에
+A에 접속할 수 있습니다. 실험에서 연결 세 자리를 남겨 뒀을 때 세 요청이 동시에
+거절된 적이 있습니다. 여기서는 로그인 시도가 겹칠 때를 대비해 두 자리를 더
+남겼습니다. [PostgreSQL을 다시 시작해야 적용됩니다](https://www.postgresql.org/docs/16/runtime-config-connection.html#GUC-RESERVED-CONNECTIONS).
 
 ```sql
-ALTER SYSTEM SET reserved_connections = 3;
-GRANT pg_use_reserved_connections TO orders_monitor;   -- serve 가 로그인하는 계정
+ALTER SYSTEM SET reserved_connections = 5;
+GRANT pg_use_reserved_connections TO orders_monitor;
 ```
+
+전체 40개 중 슈퍼유저용 3개와 점검용 5개를 빼면 일반 연결은 32개입니다.
+운영 환경에 맞춰 정한 한도까지 일반 연결을 채운 뒤, 서버 로그에 점검 계정의
+접속 거절이 남는지 보세요. `/writer`가 200이어도 새 앱 연결은 실패할 수 있습니다.
 
 `PGDUET_PSQL`이 컨테이너 안에서 `psql`을 실행한다면, 멈춘 클라이언트는 `serve`가 포기한 뒤에도
 컨테이너에 남습니다. 안쪽에도 제한 시간을 두세요.
@@ -233,39 +240,70 @@ echo "set server pgduet_writer/pgduet_b state ready" | sudo socat stdio /run/hap
 
 ### 노드 다시 만들기
 
-`pgduet teardown`은 두 노드의 구독을 모두 지웁니다. 그래서 `init`이 끝날 때까지 **두 노드가
-모두 503을 답합니다.** [B를 다시 만들기](../README.ko.md#노드-다시-만들기) 전에, 검사 결과와
-상관없이 클라이언트를 A에 두라고 HAProxy에 알리세요.
+이 예시는 A를 원본으로 남기고 B를 다시 만드는 경우입니다. A가 최신인지 확실하지
+않으면 두 노드의 쓰기를 막고 먼저 앱이 성공으로 응답한 주문부터 대조하세요.
+
+**B로 가는 연결을 끊습니다.** A에서 새 연결과 쓰기가 되는지 확인한 뒤 아래
+명령을 한 줄씩 실행하세요. 두 번째 명령을 실행하면 HAProxy가 A의 장애를 감지하지
+못합니다. 작업이 끝날 때까지 별도로 A를 지켜봐야 합니다.
 
 ```sh
 echo "set server pgduet_writer/pgduet_b state maint" | sudo socat stdio /run/haproxy/pgduet.sock
 echo "disable health pgduet_writer/pgduet_a" | sudo socat stdio /run/haproxy/pgduet.sock
-# README 의 절차대로 teardown, B 비우기, init, verify 를 실행합니다
-# 두 노드에서 점검 계정에 pgduet 스키마 권한을 다시 줍니다
-curl http://192.0.2.11:8432/writer      # 둘 다 yes 일 때만 다음으로 넘어갑니다
-curl http://192.0.2.12:8432/writer
+```
+
+이제 [B를 다시 만듭니다](../README.ko.md#노드-다시-만들기). `teardown --yes --purge`가
+실패하거나 [check-teardown.sql](../sql/check-teardown.sql) 결과에 `f`가 하나라도
+있으면 B를 비우지 마세요. 구독이 사라진 동안 양쪽 `/writer`가 503을 반환합니다.
+
+**데이터와 접근 권한을 따로 확인합니다.** 복사가 끝나면 `verify`로 두 사본을
+비교하세요. `--purge`로 사라진 [점검 계정 권한](operations.ko.md#점검-전용-계정)도
+두 노드에서 복구합니다. 다음은 두 노드 모두 앱 쓰기를 허용하는 예제의 확인 명령입니다.
+각 요청에서 `yes`가 나오는지 보세요.
+
+```sh
+curl -fsS http://192.0.2.11:8432/writer
+curl -fsS http://192.0.2.12:8432/writer
+```
+
+`local_unavailable`이면 점검 계정의 접속과 조회 권한부터 확인하세요.
+[A에만 쓰는 구성](#쓰기-애플리케이션이-하나일-때)에서는 B의 `503`과 `writer_missing`이
+정상일 수 있습니다. 두 노드에서 `yes`를 받으려고 B에 쓰기 권한을 주지 마세요.
+`check --app-role orders_app --writer a`와 실제 앱 계정으로 확인하고 B는 `maint`로 둡니다.
+
+**A의 상태 검사를 다시 켭니다.** 실행한 뒤 HAProxy에서 A가 `UP`인지 확인하세요.
+
+```sh
 echo "enable health pgduet_writer/pgduet_a" | sudo socat stdio /run/haproxy/pgduet.sock
+```
+
+다음 명령은 두 노드에 쓰기를 허용하고 운영자가 B로 연결해도 된다고 판단했을 때만
+실행합니다. A에만 쓰는 경우에는 이 줄을 건너뛰세요.
+
+```sh
 echo "set server pgduet_writer/pgduet_b state ready" | sudo socat stdio /run/haproxy/pgduet.sock
 ```
 
-검사를 끈 동안에는 A가 멈춰도 HAProxy가 알아채지 못합니다. `teardown --purge`는 [점검
-계정](operations.ko.md#점검-전용-계정)의 권한도 지웁니다. 권한을 다시 주지 않으면 두 노드의
-`/writer`가 계속 503(`local_unavailable`)이고, 그 상태에서 `enable health`를 보내면 A가 빠집니다.
-
 ## 쓰기 애플리케이션이 하나일 때
 
-[한쪽 노드에만 쓰기 권한을 주는 구성](operations.ko.md#애플리케이션-쓰기-노드-한-곳만-허용)에서는 두 `serve`를 `--app-role`과
-애플리케이션의 로그인 계정으로 시작합니다.
+앱 전용 계정 `orders_app`에 [A에서만 쓰기 권한](operations.ko.md#애플리케이션-쓰기-노드-한-곳만-허용)을
+줬다고 합시다. 두 서버에서 `serve`에 같은 앱 계정을 지정합니다. 서버마다 자기
+노드에 해당하는 한 줄만 실행하세요.
 
 ```sh
 bin/pgduet --config pgduet.conf serve --node a --app-role orders_app
+bin/pgduet --config pgduet.conf serve --node b --app-role orders_app
 ```
 
-이때 `/writer`는 그 계정이 모든 관리 대상 테이블에 쓸 수 있는 노드에서만 200입니다.
-클라이언트는 권한을 따라갑니다. A에서 권한을 회수하고, 기다렸다가, B에 권한을 주면 됩니다.
-A가 멈추면 사람이 B에 권한을 줄 때까지 어느 노드도 200을 답하지 않습니다. 옮길 때도 되돌아갈
-때도 저절로 일어나는 일은 없습니다. `/writer`는 권한이 지나치게 넓은지는 보지 않습니다. 그
-검사는 `check --app-role orders_app --writer a`로 하세요.
+A가 멈춰도 B에는 쓰기 권한이 생기지 않습니다. B의 `/writer`는 `503`과
+`writer_missing`을 반환합니다. 이때 앱이 B에 직접 접속해도 쓰기가 거부되는지
+[실제 계정으로 확인](../test/results/application-writer.md)하세요.
+
+**A를 다시 켜면 어떻게 될까요?** A에 쓰기 권한이 남아 있다면 A의 `/writer`가
+다시 200을 반환할 수 있습니다. 운영자가 확인할 때까지 쓰기를 막아야 한다면
+A를 다시 켜기 전에 HAProxy에서 `maint`로 두고, 직접 접속 경로와 기존 세션도
+차단하세요. `/writer`는 계정 권한이 지나치게 넓은지 판단하지 않습니다.
+`check --app-role orders_app --writer a`로 양쪽 권한을 점검하세요.
 
 **새 관리 대상 테이블에 권한이 없으면 그 노드가 503이 되고** 열려 있던 세션도 끊깁니다. 새
 테이블이 처음부터 권한을 갖게 하세요. 애플리케이션이 쓰는 노드에서 `pgduet ddl`을 실행하는
@@ -275,6 +313,23 @@ A가 멈추면 사람이 B에 권한을 줄 때까지 어느 노드도 200을 �
 ALTER DEFAULT PRIVILEGES IN SCHEMA public
     GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO orders_app;
 ```
+
+## 같은 두 건인데 왜 한 건이 빠졌을까?
+
+주문 앱이 세 번 요청을 보냈다고 가정해 봅시다. 성공 응답은 두 번 왔고, B에도 주문이
+두 건 있습니다. 이제 B로 연결해도 될까요?
+
+![앱은 1번과 3번에 성공 응답을 받았습니다. 시간 초과된 2번은 B에 있고 3번은 없습니다.](requests.ko.svg)
+
+**3번부터 찾으세요.** 고객에게 성공을 알렸는데 B에 주문이 없습니다. B는 계속
+격리하고 A의 주문과 앱의 요청 기록을 대조하세요. 2번은 이미 처리됐으니 새 번호로
+다시 보내면 주문이 중복될 수 있습니다.
+
+`pgduet verify`는 A와 B를 비교합니다. 두 사본에서 3번이 모두 빠진 경우까지
+알아내려면 앱이 받은 응답을 따로 기록해야 합니다. [라우팅 시험](../test/routing.sh)은
+새로 연결하는 클라이언트의 요청마다 번호를 붙입니다. 복제가 따라잡았을 때와 B를
+다시 만든 뒤, 성공 응답을 받은 번호가 양쪽에 한 번씩 있는지 확인합니다. [비교 시험](../test/test_routing_examples.py)에
+그림 속 1번과 2번만 넣으면 3번이 빠졌다고 나옵니다.
 
 ## 시험한 범위
 

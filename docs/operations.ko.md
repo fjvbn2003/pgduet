@@ -143,7 +143,7 @@ bin/pgduet verify --require-table public.orders --require-table public.customers
 
 한 운영자가 두 데이터베이스의 변경 순서를 조율합니다. 작업 전 양쪽 담당자와 일정을 조율하고, 별도 백업과 두 노드의 역할, 마지막으로 확인한 애플리케이션 쓰기를 기록합니다.
 
-1. `a_slot` 또는 `b_slot`이면 해당 송신 서버의 `pg_replication_slots`를 조회합니다. 디스크 여유 공간과 `wal_status`, `restart_lsn`, `confirmed_flush_lsn`을 확인합니다. 필요한 WAL이 없어졌다면 [노드 재구축 절차](../README.md#rebuilding-a-node)를 따릅니다. 빈 슬롯을 새로 만들어도 놓친 트랜잭션은 돌아오지 않습니다.
+1. `a_slot` 또는 `b_slot`이면 해당 송신 서버의 `pg_replication_slots`를 조회합니다. 디스크 여유 공간과 `wal_status`, `restart_lsn`, `confirmed_flush_lsn`을 확인합니다. 필요한 WAL이 없어졌다면 [노드 재구축 절차](../README.ko.md#노드-다시-만들기)를 따릅니다. 빈 슬롯을 새로 만들어도 놓친 트랜잭션은 돌아오지 않습니다.
 2. `*_subscription`이면 구독 서버 로그와 `pg_stat_subscription`을 확인합니다. `*_publication` 또는 `*_triggers`이면 쓰기를 멈추고 두 노드의 테이블 목록, 발행 설정과 트리거 활성화 모드를 비교합니다. 설정을 원복해도 발행되지 않은 변경은 다시 전송되지 않습니다.
 3. 회선이 안정되면 양쪽이 따라잡기를 기다리고 충돌 이력을 확인한 후 데이터를 비교합니다. 차이 목록은 테이블별로 각 방향에서 키를 최대 20개씩 보여 줍니다. 외래 키 검사에는 시간이 걸릴 수 있습니다.
 4. 삭제 대상 건수는 별도로 조회합니다. 조사용 충돌 기록을 보관하고, 최장 단절 시간과 복구 소요 시간을 더한 뒤 여유를 둬서 보존 기간을 정합니다. 미리보기는 조회 시점의 건수입니다. 실제 정리 시 복제 진행을 다시 확인합니다.
@@ -156,6 +156,29 @@ bin/pgduet purge --dry-run --tombstones '30 days' --conflicts '90 days'
 ```
 
 한 번에 한 운영자만 구성을 변경합니다. DDL은 한쪽만 성공할 수 있으므로 종료 코드 3이면 양쪽 스키마를 비교한 뒤 재시도합니다. 종료 코드 1이면 메시지를 확인합니다. A에서 실패해 아무것도 바뀌지 않았거나, SQL은 양쪽에 적용됐지만 트리거를 다시 만들지 못한 경우입니다. 후자라면 같은 SQL을 다시 실행하지 말고 원인을 해결한 뒤 `bin/pgduet upgrade`를 실행합니다. 기존 설치에도 SQL 보존 기간 검사를 적용하려면 양쪽을 백업한 뒤 점검 시간에 `bin/pgduet upgrade`로 SQL 객체를 갱신합니다.
+
+### 구독이 다른 슬롯을 가리킬 때
+
+`teardown --purge --dry-run`에서 `unexpected slot or publication`이 나오면
+표시된 노드의 대상 데이터베이스에서 다음을 조회하세요. 접속 문자열에는 비밀번호가
+들어 있을 수 있습니다. 이 쿼리는 접속 문자열을 읽지 않습니다.
+
+```sql
+SELECT subenabled, subslotname, subpublications
+FROM pg_catalog.pg_subscription
+WHERE subdbid = (SELECT oid FROM pg_catalog.pg_database
+                 WHERE datname = pg_catalog.current_database())
+  AND subname = 'pgduet_sub';
+```
+
+정상적으로 복제 중이라면 `t`, `pgduet_sub`, `{pgduet_pub,pgduet_pub_meta}`가
+한 줄에 나옵니다. 발행 이름 두 개는 순서가 달라도 됩니다. 슬롯 이름이 예를 들어
+`inventory_reader`라면 여기서 멈추세요. 구독을 지울 때 [상대 서버의 그 슬롯도
+지워질 수 있습니다](https://www.postgresql.org/docs/16/sql-dropsubscription.html).
+
+결과가 비었거나 슬롯 이름이 없다면 이미 해제 작업을 시작했는지 확인하세요.
+구독이 사라졌어도 상대 서버에 슬롯이 남아 있을 수 있습니다. 변경 기록과 양쪽
+[점검 결과](../sql/check-teardown.sql)를 대조한 뒤 어떤 작업이 이 슬롯을 쓰는지 확인합니다.
 
 ## 관리 테이블 삭제
 

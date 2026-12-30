@@ -15,6 +15,7 @@
   balancer.py moved LOG SINCE OLD NEW            when the writes in a `clients` log moved from OLD to NEW
   balancer.py stayed LOG SINCE NODE              every write in a `clients` log since SINCE went to NODE (up to 2 % may time out)
   balancer.py accepted LOG SINCE NODE...         how many writes since SINCE were accepted by these nodes
+  balancer.py confirm LOG                        match each acknowledged request against database rows on stdin
   balancer.py event LOG SINCE WORD SECONDS       wait for a line of a `hold` log
   balancer.py crowd PORT SECONDS                 take every connection the application can get and keep them
   balancer.py haproxy SOCKET COMMAND             a command for the HAProxy runtime socket
@@ -26,6 +27,7 @@ Exit status 1 means that it did not happen; the output then says what was seen.
 import collections
 import http.client
 import os
+import re
 import socket
 import struct
 import sys
@@ -156,8 +158,12 @@ class Client:
         self.sock = socket.create_connection(("127.0.0.1", int(port)), timeout)
         self.file = self.sock.makefile("rb")
         login = b"user\0app\0database\0app\0\0"
-        self.sock.sendall(struct.pack("!ii", len(login) + 8, 196608) + login)
-        self.answer()
+        try:
+            self.sock.sendall(struct.pack("!ii", len(login) + 8, 196608) + login)
+            self.answer()
+        except Exception:
+            self.close()
+            raise
 
     def send(self, kind, text):
         data = text.encode() + b"\0"
@@ -192,20 +198,22 @@ class Client:
         self.send(b"Q", sql)
         return self.answer()
 
-    def write(self):
-        return self.query("INSERT INTO moves (note) VALUES ('x') RETURNING current_setting('cluster_name')")
+    def write(self, request=None):
+        # The hold and until probes share the table. Only clients number their requests.
+        note = "x" if request is None else "request-%d" % request
+        return self.query("INSERT INTO moves (note) VALUES ('%s') RETURNING current_setting('cluster_name')" % note)
 
     def close(self):
         self.file.close()
         self.sock.close()
 
 
-def attempt(port):
+def attempt(port, request=None):
     """How one new connection ends: a or b (the node that took the write), an SQLSTATE, closed, refused or timeout."""
     c = None
     try:
         c = Client(port)
-        return c.write()
+        return c.write(request)
     except SqlError as e:
         return "sql:" + str(e)
     except socket.timeout:
@@ -241,15 +249,48 @@ def cmd_until(seconds, want, port):
 
 
 def cmd_clients(port, log):
+    request = 0
     with open(log, "w", buffering=1) as f:
         while not os.path.exists(log + ".stop"):
             if os.path.exists(log + ".pause"):
-                time.sleep(0.05)
+                # No request is in flight and its outcome is already on disk.
+                with open(log + ".paused", "w"):
+                    while os.path.exists(log + ".pause") and not os.path.exists(log + ".stop"):
+                        time.sleep(0.05)
+                os.unlink(log + ".paused")
                 continue
             began = ms()
-            got = attempt(port)
-            f.write("%d %d %s\n" % (began, ms(), got))
+            request += 1
+            got = attempt(port, request)
+            f.write("%d %d %s %d\n" % (began, ms(), got, request))
             time.sleep(0.05)
+    return 0
+
+
+def cmd_confirm(log):
+    """Compare a paused client's successful replies with SELECT note FROM moves on one node."""
+    expected = set()
+    with open(log) as f:
+        for request, line in enumerate(f, 1):
+            fields = line.split()
+            if (not line.endswith("\n") or len(fields) != 4 or fields[3] != str(request)
+                    or not fields[0].isdigit() or not fields[1].isdigit()
+                    or not re.fullmatch(r"a|b|closed|refused|timeout|sql:[A-Z0-9]{5}", fields[2])):
+                print("incomplete client log at request %d" % request)
+                return 1
+            if fields[2] in ("a", "b"):
+                expected.add("request-%d" % request)
+    if not expected:
+        print("no successful replies to check")
+        return 1
+    # A timeout can still commit. It cannot stand in for a missing success.
+    counts = collections.Counter(row.rstrip("\n") for row in sys.stdin)
+    wrong = sorted(note for note in expected if counts[note] != 1)
+    if wrong:
+        print("%d of %d acknowledged requests missing or repeated, first: %s" %
+              (len(wrong), len(expected), ", ".join(wrong[:5])))
+        return 1
+    print("each of %d acknowledged requests appears once" % len(expected))
     return 0
 
 
@@ -278,16 +319,34 @@ def cmd_hold(port, log):
 
 
 def cmd_crowd(port, seconds):
-    held = []
+    # A periodic probe can temporarily occupy the last ordinary slot. A
+    # single 53300 then says nothing about the next connection. Keep the
+    # slots ourselves until the plain and reserved logins have been tried.
+    held = [Client(port, 5)]
     try:
-        while len(held) < 1000:
-            held.append(Client(port, 5))
-    except SqlError as e:
-        print("%d connections, then %s" % (len(held), e), flush=True)
-    time.sleep(float(seconds))
-    for c in held:
-        c.close()
-    return 0
+        slots = int(held[0].query("SELECT current_setting('max_connections')::int"
+                                  " - current_setting('superuser_reserved_connections')::int"
+                                  " - current_setting('reserved_connections')::int"))
+        if not 1 <= slots <= 40:
+            raise RuntimeError("unexpected capacity for the 40-connection test server")
+        deadline = time.monotonic() + 5
+        while len(held) <= slots:
+            try:
+                held.append(Client(port, 5))
+            except SqlError as e:
+                if str(e) != "53300":
+                    raise
+                if len(held) == slots:
+                    print("%d connections, then 53300" % slots, flush=True)
+                    time.sleep(float(seconds))
+                    return 0
+                if time.monotonic() >= deadline:
+                    raise RuntimeError("held %d of %d ordinary connections" % (len(held), slots)) from e
+                time.sleep(0.05)
+        raise RuntimeError("application could use a reserved connection")
+    finally:
+        for c in held:
+            c.close()
 
 
 def read_clients(log, since=0):
@@ -295,7 +354,7 @@ def read_clients(log, since=0):
     with open(log) as f:
         for line in f:
             part = line.split()
-            if line.endswith("\n") and len(part) == 3 and int(part[1]) >= int(since):
+            if line.endswith("\n") and len(part) in (3, 4) and int(part[1]) >= int(since):
                 rows.append((int(part[0]), int(part[1]), part[2]))
     return rows
 

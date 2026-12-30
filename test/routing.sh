@@ -27,7 +27,7 @@ WORK="$(mktemp -d)" || exit 1
 RIG="pgduet-routing-$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')"
 A="$RIG-a"; B="$RIG-b"; C="$RIG-client"
 PASS=0; FAIL=0; SKIPPED=''; JOBS=''; UNIT=''; UNIT_DIR=''; CLAIMED=''; HAPROXY=''
-BAL="python3 -B $PWD/test/balancer.py"
+BAL="python3 -B test/balancer.py"
 
 ok()  { PASS=$((PASS + 1)); printf '  ok    %s\n' "$1"; }
 bad() { FAIL=$((FAIL + 1)); printf '  FAIL  %s\n' "$1"; }
@@ -93,7 +93,8 @@ run_node() {
     docker run -d --pull never --sysctl net.ipv4.tcp_syn_retries=2 --label "$PG_TEST_LABEL" --name "$1" --network "$RIG" --memory 512m \
         -p "127.0.0.1:$3:5432" -e POSTGRES_PASSWORD="$PGPASSWORD" -e POSTGRES_DB=app -e POSTGRES_HOST_AUTH_METHOD=password \
         "$IMAGE" -c cluster_name="$2" -c wal_level=logical -c max_slot_wal_keep_size=1GB -c wal_retrieve_retry_interval=1s \
-        -c wal_sender_timeout=10s -c wal_receiver_timeout=10s -c max_connections=40 -c reserved_connections=3 >/dev/null &&
+        -c wal_sender_timeout=10s -c wal_receiver_timeout=10s \
+        -c max_connections=40 -c superuser_reserved_connections=3 -c reserved_connections=5 >/dev/null &&
         docker network connect --alias "$2.link" "$RIG-link" "$1"
 }
 # Roles belong to the server and are not replicated.
@@ -206,11 +207,27 @@ logs() {
 # identical TEXT: both nodes caught up and hold the same rows. The clients pause, because "verify" reads one
 # node after the other. No attempt of theirs takes longer than 2 s.
 identical() {
-    local out=''
-    touch "$WORK/clients.log.pause"
-    [ -z "$HAPROXY" ] || sleep 2
+    local out='' node
+    if [ -n "$HAPROXY" ]; then
+        touch "$WORK/clients.log.pause"
+        for _ in $(seq 100); do [ ! -f "$WORK/clients.log.paused" ] || break; sleep 0.1; done
+        if [ ! -f "$WORK/clients.log.paused" ]; then
+            bad "client did not pause for comparison"
+            rm -f "${WORK:?}/clients.log.pause"
+            return 1
+        fi
+    fi
     if out="$(pgduet verify --wait 90 2>&1)"; then ok "$1"; else bad "$1: $out"; fi
-    rm -f "${WORK:?}/clients.log.pause"
+    if [ -n "$HAPROXY" ]; then
+        for node in "$A" "$B"; do
+            if out="$(sql "$node" "SELECT note FROM moves" | $BAL confirm "$WORK/clients.log")"; then
+                ok "$node: $out"
+            else
+                bad "$node: $out"
+            fi
+        done
+        rm -f "${WORK:?}/clients.log.pause"
+    fi
 }
 
 # ---------------------------------------------------------------- HAProxy
@@ -343,13 +360,20 @@ part_haproxy() {
     t0="$(ms)"
     $BAL crowd "$PA" 9 > "$WORK/crowd.log" &
     crowd=$!; JOBS="$JOBS $crowd"
-    for _ in $(seq 50); do [ -s "$WORK/crowd.log" ] && break; sleep 0.1; done
-    echo "  | the application got $(cat "$WORK/crowd.log")"
-    out="$(PGDUET_A_DSN="host=$A dbname=app user=plain_probe" pgduet check --node a)"
-    eq "$out" "NOT WRITABLE unavailable" "the documented limit, an account without reserved connections cannot look"
-    sleep 6
-    steady "the account with pg_use_reserved_connections kept A in service" "$t0" both
-    wait "$crowd"
+    for _ in $(seq 100); do
+        if [ -s "$WORK/crowd.log" ] || ! kill -0 "$crowd" 2>/dev/null; then break; fi
+        sleep 0.1
+    done
+    if [ -s "$WORK/crowd.log" ]; then
+        echo "  | the application got $(cat "$WORK/crowd.log")"
+        out="$(PGDUET_A_DSN="host=$A dbname=app user=plain_probe" pgduet check --node a)"
+        eq "$out" "NOT WRITABLE unavailable" "the documented limit, an account without reserved connections cannot look"
+        sleep 6
+        steady "the account with pg_use_reserved_connections kept A in service" "$t0" both
+    else
+        bad "the application did not fill the ordinary connections of A"
+    fi
+    wait "$crowd" || bad "the connection fixture failed"
 
     echo "  -- one application writer: the answers follow the grants of the role"
     serve_up a "$HA2" role-a --app-role writer_app; n="$LAST_JOB"
@@ -367,27 +391,38 @@ part_haproxy() {
 
     if [ -n "$HAPROXY" ]; then
         identical "the pair holds the same rows"
-        n="$($BAL accepted "$WORK/clients.log" 0 a b)"; t="$(sql "$B" "SELECT count(*) FROM moves")"
-        if [ "$n" -gt 0 ] && [ "$t" -ge "$n" ]; then ok "all $n writes the clients saw accepted are there ($t rows)"; else bad "$n writes were accepted, $t rows are there"; fi
     fi
 
     echo "  -- B is rebuilt from A"
     runtime "set server pgduet_writer/pgduet_b state maint"
     runtime "disable health pgduet_writer/pgduet_a"
+    [ "$FAIL" = "$before" ] || { logs; return 1; }
     t0="$(ms)"
-    pgduet teardown --yes --purge 2> "$WORK/teardown.log" || { bad "teardown"; show "$WORK/teardown.log" teardown; }
+    pgduet teardown --yes --purge 2> "$WORK/teardown.log" || { bad "teardown"; show "$WORK/teardown.log" teardown; return 1; }
     answers "no node is offered without pgduet" /writer none
     says "$HA" not_set_up "the answer names the reason"
-    sql "$B" "DROP DATABASE app WITH (FORCE)" postgres && sql "$B" "CREATE DATABASE app" postgres
+    [ "$FAIL" = "$before" ] || { logs; return 1; }
+    local inspection
+    inspection="$(cat sql/check-teardown.sql)" || { bad "read the operator check"; return 1; }
+    for n in "$A" "$B"; do
+        if [ "$(sql "$n" "$inspection")" != "t|t|t|t" ]; then
+            bad "teardown incomplete on $n"
+            return 1
+        fi
+    done
+    ok "the operator check confirms removal on both nodes"
+    { sql "$B" "DROP DATABASE app WITH (FORCE)" postgres && sql "$B" "CREATE DATABASE app" postgres; } ||
+        { bad "recreate the database on B"; return 1; }
     sleep 5
     says "$HB" not_set_up "the empty B answers and is not offered"
-    pgduet init --all --copy-schema 2> "$WORK/init.log" || { bad "init"; show "$WORK/init.log" init; }
-    grants "$A" && grants "$B"
+    pgduet init --all --copy-schema 2> "$WORK/init.log" || { bad "init"; show "$WORK/init.log" init; return 1; }
+    { grants "$A" && grants "$B"; } || { bad "restore the monitoring grants"; return 1; }
     answers "both are offered after init" /writer both
     stay "with its checks disabled HAProxy kept the clients on A" "$t0" a
+    identical "the rebuilt B holds the same rows"
+    [ "$FAIL" = "$before" ] || { logs; return 1; }
     runtime "enable health pgduet_writer/pgduet_a"
     runtime "set server pgduet_writer/pgduet_b state ready"
-    identical "the rebuilt B holds the same rows"
 
     echo "  -- B is started as a standby"
     t0="$(ms)"

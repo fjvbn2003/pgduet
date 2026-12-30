@@ -1,4 +1,5 @@
 """The files in examples/routing/ are what docs/routing.md shows, and test/routing.sh can still fill them in."""
+import io
 import re
 import subprocess
 import sys
@@ -32,6 +33,18 @@ class Documentation(unittest.TestCase):
     def test_every_example_is_shown(self):
         self.assertEqual({p.name for p in (ROOT / "examples" / "routing").iterdir()}, set(EXAMPLES))
 
+    def test_example_leaves_room_for_overlapping_probes(self):
+        script = (ROOT / "test/routing.sh").read_text(encoding="utf-8")
+        settings = dict(re.findall(r"-c ((?:superuser_reserved|reserved|max)_connections)=(\d+)", script))
+        self.assertEqual(len(settings), 3)
+        self.assertGreater(int(settings["reserved_connections"]), 3)
+        available = (int(settings["max_connections"]) - int(settings["reserved_connections"])
+                     - int(settings["superuser_reserved_connections"]))
+        for doc in DOCS:
+            text = (ROOT / doc).read_text(encoding="utf-8")
+            self.assertIn("ALTER SYSTEM SET reserved_connections = %s;" % settings["reserved_connections"], text)
+            self.assertIn("%d " % available if doc == "docs/routing.md" else "%d개" % available, text)
+
     def test_every_reason_is_explained(self):
         source = (ROOT / "bin" / "pgduet").read_text(encoding="utf-8")
         probe = source[source.index("check_writable() {"):source.index("cmd_check() {")]
@@ -43,15 +56,31 @@ class Documentation(unittest.TestCase):
             for reason in reasons | {"local_unavailable", "local_stale", "check_failed", "check_stale"}:
                 self.assertIn("`%s`" % reason, text, doc)
 
-    def test_a_rebuild_asks_both_nodes_before_the_checks_are_enabled_again(self):
-        """`teardown --purge` removes the grants of the probe. Enabling the check of A first would take A out."""
+    def test_rebuild_separates_client_drain_checks_and_reopening(self):
+        """Copying the check block alone must never put B back in service."""
         for doc in DOCS:
             text = (ROOT / doc).read_text(encoding="utf-8")
-            block = next(b for b in re.findall(r"^```sh\n(.*?)^```$", text, re.S | re.M) if "disable health" in b)
-            before, after = block.split("enable health", 1)[0], block.split("disable health", 1)[1]
-            self.assertIn("teardown", after.split("enable health")[0], doc)
+            blocks = re.findall(r"^```sh\n(.*?)^```$", text, re.S | re.M)
+            drain = next(i for i, b in enumerate(blocks) if "disable health" in b)
+            resume = next(i for i, b in enumerate(blocks) if "enable health" in b)
+            checks = [b for b in blocks[drain+1:resume] if "/writer" in b]
+            self.assertEqual(len(checks), 1, doc)
+            self.assertNotIn("pgduet.sock", checks[0], doc)
             for host in ("192.0.2.11", "192.0.2.12"):
-                self.assertIn("curl http://%s:8432/writer" % host, before, doc)
+                self.assertIn("curl -fsS http://%s:8432/writer" % host, checks[0], doc)
+            instructions = text[text.index(blocks[drain]):text.index(blocks[resume])]
+            for guard in ("teardown", "check-teardown.sql", "verify", "writer_missing"):
+                self.assertIn(guard, instructions, doc)
+
+    def test_both_readmes_link_the_inspection_before_copying(self):
+        for doc in ("README.md", "README.ko.md"):
+            text = (ROOT / doc).read_text(encoding="utf-8")
+            inspect = text.index("bin/pgduet teardown --purge --dry-run")
+            stop = text.index("bin/pgduet teardown --yes --purge")
+            self.assertIn("unknown option --dry-run", text[inspect:stop], doc)
+            self.assertIn("```\n\n", text[inspect:stop], doc)
+            copy = text.index("bin/pgduet init --all --copy-schema", stop)
+            self.assertIn("(sql/check-teardown.sql)", text[stop:copy], doc)
 
     def test_the_commands_for_the_runtime_socket_are_the_tested_ones(self):
         script = (ROOT / "test" / "routing.sh").read_text(encoding="utf-8")
@@ -115,6 +144,41 @@ class Replacements(unittest.TestCase):
             balancer.fill(example("haproxy.cfg"), ["192.0.2.11:5432=>x*3"])
 
 
+class ReservedConnections(unittest.TestCase):
+    def test_a_short_lived_probe_can_occupy_the_last_slot(self):
+        first = unittest.mock.Mock()
+        first.query.return_value = "2"
+        second = unittest.mock.Mock()
+        full = balancer.SqlError("53300")
+        with unittest.mock.patch.object(balancer, "Client", side_effect=[first, full, second, full]), \
+                unittest.mock.patch.object(balancer.time, "sleep") as sleep, \
+                unittest.mock.patch("builtins.print") as messages:
+            self.assertEqual(balancer.cmd_crowd(1234, 9), 0)
+        messages.assert_called_once_with("2 connections, then 53300", flush=True)
+        sleep.assert_called_with(9)
+        first.close.assert_called_once()
+        second.close.assert_called_once()
+
+    def test_other_login_errors_do_not_count_as_full(self):
+        first = unittest.mock.Mock()
+        first.query.return_value = "2"
+        with unittest.mock.patch.object(balancer, "Client", side_effect=[first, balancer.SqlError("28P01")]), \
+                unittest.mock.patch.object(balancer.time, "sleep"), \
+                self.assertRaises(balancer.SqlError):
+            balancer.cmd_crowd(1234, 0)
+        first.close.assert_called_once()
+
+    def test_a_permanently_busy_slot_fails_the_fixture(self):
+        first = unittest.mock.Mock()
+        first.query.return_value = "2"
+        with unittest.mock.patch.object(balancer, "Client", side_effect=[first, balancer.SqlError("53300")]), \
+                unittest.mock.patch.object(balancer.time, "monotonic", side_effect=[0, 30]), \
+                unittest.mock.patch.object(balancer.time, "sleep"), \
+                self.assertRaisesRegex(RuntimeError, "held 1 of 2"):
+            balancer.cmd_crowd(1234, 0)
+        first.close.assert_called_once()
+
+
 class Judgement(unittest.TestCase):
     """What the clients of test/routing.sh saw decides over pass and fail."""
 
@@ -131,6 +195,41 @@ class Judgement(unittest.TestCase):
         self.assertIn("gap 30 ms", text)
         self.assertFalse(balancer.moved(rows + [(60, 61, "a")], 0, "a", "b")[0])
         self.assertFalse(balancer.moved(rows[:3], 0, "a", "b")[0])
+
+    def test_accepted_writes_are_checked_by_request_id(self):
+        log = "1 2 a 1\n3 4 timeout 2\n5 6 b 3\n"
+        for notes, expected in (
+            ("request-3\nrequest-1\n", 0),
+            ("request-1\nrequest-2\nrequest-3\n", 0),  # a timeout may also commit
+            ("request-1\nrequest-2\n", 1),  # routing.md: same total, different requests
+            ("request-1\nrequest-2\nrequest-4\n", 1),  # more rows than replies, but 3 is missing
+            ("request-1\nrequest-1\nrequest-3\n", 1),
+            ("", 1),
+        ):
+            with self.subTest(notes=notes), unittest.mock.patch("sys.stdin", io.StringIO(notes)):
+                self.assertEqual(self.verdict(balancer.cmd_confirm, log), expected)
+
+    def test_a_damaged_or_empty_acknowledgement_log_is_inconclusive(self):
+        for log in ("", "1 2 timeout 1\n", "1 2 a\n", "1 2 a 2\n", "1 2 a 1\n3 4 b 1\n",
+                    "1 2 a 1\n3 4 invalid 2\n", "1 2 a 1"):
+            with self.subTest(log=log), unittest.mock.patch("sys.stdin", io.StringIO("request-1\nrequest-2\n")):
+                self.assertEqual(self.verdict(balancer.cmd_confirm, log), 1)
+
+    def test_a_client_records_the_id_of_each_attempt_even_on_timeout(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "clients.log"
+
+            def attempt(port, request):
+                if request == 1:
+                    return "timeout"
+                Path(str(log) + ".stop").touch()
+                return "b"
+
+            with unittest.mock.patch.object(balancer, "attempt", side_effect=attempt):
+                self.assertEqual(balancer.cmd_clients(1234, str(log)), 0)
+            self.assertEqual([line.split()[2:] for line in log.read_text().splitlines()],
+                             [["timeout", "1"], ["b", "2"]])
+            self.assertEqual([row[2] for row in balancer.read_clients(log)], ["timeout", "b"])
 
     def test_clients_that_stayed(self):
         for text, expected in (("", 1), ("1 2 a\n5 6 b\n", 0), ("5 6 b\n7 8 a\n", 1), ("5 6 b\n7 8 closed\n", 1), ("1 2 b\n", 1),
