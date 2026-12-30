@@ -99,20 +99,90 @@ if wait_until 10 healthy; then pass "check is healthy after the upgrade"; else f
 sa "UPDATE t3 SET v = 'after-upgrade' WHERE id = 900" >/dev/null
 converged "after upgrade"
 
+inspection="$(cat "$TEST_DIR/../sql/check-teardown.sql")" || exit 1
+both "$inspection" "f|f|f|f" "the operator check sees the live pair"
+out="$(pgduet teardown --dry-run --purge </dev/null 2>&1)"; rc=$?
+eq "$rc" 0 "teardown can inspect both targets without a prompt"
+case "$out" in
+    *"node a"*"ID 1"*"node b"*"ID 2"*"pgduet schema"*"no changes"*) pass "preview reports both IDs and the planned purge" ;;
+    *) fail "unexpected teardown preview: $out" ;;
+esac
+both "$inspection" "f|f|f|f" "a teardown preview preserves the live pair"
+out="$(PGDUET_B_DSN="$PGDUET_A_DSN" pgduet teardown --yes --purge 2>&1)"; rc=$?
+eq "$rc" 1 "teardown refuses two connections to A"
+both "$inspection" "f|f|f|f" "a duplicate endpoint leaves both subscriptions intact"
+first_dsn="$PGDUET_A_DSN"; second_dsn="$PGDUET_B_DSN"
+out="$(PGDUET_A_DSN="$second_dsn" PGDUET_B_DSN="$first_dsn" pgduet teardown --yes --purge 2>&1)"; rc=$?
+eq "$rc" 1 "teardown refuses swapped nodes"
+both "$inspection" "f|f|f|f" "swapped endpoints leave both subscriptions intact"
+out="$(PGDUET_B_DSN="$PGDUET_B_DSN options='-c default_transaction_read_only=on'" pgduet teardown --yes 2>&1)"; rc=$?
+eq "$rc" 1 "teardown refuses a read-only peer"
+both "$inspection" "f|f|f|f" "a read-only peer leaves both subscriptions intact"
+
+# DROP SUBSCRIPTION can reach the publisher and remove its configured slot.
+# Never try the destructive command against an unexpected slot in this fixture.
+sb "ALTER SUBSCRIPTION pgduet_sub DISABLE" >/dev/null || fail "pause the B subscription"
+sb "ALTER SUBSCRIPTION pgduet_sub SET (slot_name = 'another_consumer')" >/dev/null || fail "change the slot"
+out="$(pgduet teardown --purge --dry-run 2>&1)"; rc=$?
+eq "$rc" 1 "preview rejects a subscription pointing at another consumer's slot"
+case "$out" in *"node b"*"slot"*) pass "preview identifies B's slot mismatch" ;; *) fail "unexpected slot preview: $out" ;; esac
+sb "ALTER SUBSCRIPTION pgduet_sub SET (slot_name = 'pgduet_sub')" >/dev/null || fail "restore the slot"
+sb "ALTER SUBSCRIPTION pgduet_sub SET PUBLICATION inventory WITH (refresh = false)" >/dev/null || fail "change the publications"
+out="$(pgduet teardown --dry-run 2>&1)"; rc=$?
+eq "$rc" 1 "preview rejects a subscription to an unrelated publication"
+both "$inspection" "f|f|f|f" "the subscription checks leave both nodes intact"
+sb "ALTER SUBSCRIPTION pgduet_sub SET PUBLICATION pgduet_pub, pgduet_pub_meta WITH (refresh = false)" >/dev/null || fail "restore the publications"
+sb "ALTER SUBSCRIPTION pgduet_sub ENABLE" >/dev/null || fail "resume the B subscription"
+converged "after restoring the B subscription"
+
 nman="$(sa "SELECT count(*) FROM pgduet.managed")"
 # one more table, gone by the time of the teardown
 pgduet ddl "CREATE TABLE gone3 (id int PRIMARY KEY)" 2>/dev/null
 sboth "DROP TABLE gone3"
 out="$(pgduet teardown --yes 2>&1)"; rc=$?
 eq "$rc" 0 "teardown succeeds"
+both "$inspection" "f|t|t|t" "a plain teardown keeps the schema"
 both "SELECT count(*) FROM pg_subscription WHERE subname = 'pgduet_sub'" 0 "no subscription left"
 both "SELECT count(*) FROM pg_replication_slots" 0 "no replication slot left"
 both "SELECT count(*) FROM pg_publication" 0 "no publication left"
 both "SELECT count(*) FROM pg_trigger WHERE tgname LIKE '%pgduet%' AND tgrelid::regclass::text NOT LIKE 'pgduet.%'" 0 "no trigger left on the user's tables"
 both "SELECT count(*) FROM information_schema.columns WHERE column_name = 'pgduet_ts'" "$nman" "plain teardown keeps the pgduet_* columns ($nman tables)"
 sa "TRUNCATE t1" >/dev/null && pass "after teardown the table behaves like any other (TRUNCATE works)"
-out="$(pgduet teardown --yes --purge 2>&1)"; rc=$?
-eq "$rc" 0 "teardown --purge succeeds"
+
+# A probe can read managed before node. Pause it until the purge is waiting
+# for it. With the old DROP SCHEMA, each backend then waited for the other.
+probe_active() {
+    [ "$(sa "SELECT count(*) FROM pg_locks l JOIN pg_stat_activity a USING (pid)
+             WHERE a.datname = current_database() AND a.application_name = 'pgduet_test_reader'
+               AND l.relation = 'pgduet.managed'::regclass AND l.granted AND l.mode = 'AccessShareLock'")" = 1 ]
+}
+sa "$(cat <<'SQL'
+BEGIN READ ONLY;
+SET LOCAL application_name = 'pgduet_test_reader';
+SET LOCAL statement_timeout = '45s';
+DO $probe$
+BEGIN
+    PERFORM 1 FROM pgduet.managed;
+    LOOP
+        PERFORM pg_stat_clear_snapshot();
+        EXIT WHEN EXISTS (
+            SELECT FROM pg_stat_activity
+            WHERE datname = current_database() AND application_name = 'pgduet_test_purge'
+              AND (wait_event = 'PgSleep' OR pg_backend_pid() = ANY(pg_blocking_pids(pid)))
+        );
+        PERFORM pg_sleep(0.025);
+    END LOOP;
+    PERFORM node_id FROM pgduet.node;
+END $probe$;
+COMMIT;
+SQL
+)" &
+probe=$!
+wait_until 10 probe_active || fail "the reader never reached pgduet.managed"
+out="$(PGDUET_A_DSN="$PGDUET_A_DSN application_name=pgduet_test_purge" pgduet teardown --yes --purge 2>&1)"; rc=$?
+wait "$probe" && pass "the reader finished during purge" || fail "reader blocked by purge"
+eq "$rc" 0 "teardown --purge succeeds with a probe in flight"
+both "$inspection" "t|t|t|t" "the operator check confirms cleanup on both nodes"
 both "SELECT count(*) FROM information_schema.columns WHERE column_name LIKE 'pgduet\\_%'" 0 "teardown --purge drops the columns"
 both "SELECT to_regnamespace('pgduet') IS NULL" t "teardown --purge drops the schema"
 

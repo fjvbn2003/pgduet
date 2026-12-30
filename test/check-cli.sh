@@ -10,6 +10,34 @@ sql=$(cat)
 printf '%s\n' "$*" >> "$STUB_DIR/args"
 printf '%s\n' "$sql" >> "$STUB_DIR/sql"
 case "$sql" in *"SELECT pgduet.refresh_table("*) [ "${STUB_REFRESH:-ok}" = ok ] || exit 3 ;; esac
+case "$sql" in
+    *"AS installed "*)
+        if [ "$1" = host=b ]; then
+            case "${STUB_TEARDOWN:-}" in
+                second-unreachable) exit 3 ;;
+                second-wrong) echo wrong_node; exit 0 ;;
+                second-read-only) echo read_only; exit 0 ;;
+                second-collision) echo conflict; exit 0 ;;
+                second-subscription) echo foreign_subscription; exit 0 ;;
+            esac
+        fi
+        case "${STUB_TEARDOWN:-}" in
+            schema-error) echo empty; exit 3 ;;
+            schema-empty) exit 0 ;;
+            schema-bad) echo unknown ;;
+            empty) echo empty ;;
+            *) echo installed ;;
+        esac ;;
+    *"FROM pg_replication_slots"*)
+        case "${STUB_TEARDOWN:-}" in
+            slot-error) exit 3 ;;
+            slot-active) echo active ;;
+            slot-bad) echo unknown ;;
+            drop-error) echo inactive ;;
+            *) echo absent ;;
+        esac ;;
+    *"SELECT pg_drop_replication_slot("*) exit 3 ;;
+esac
 STUB
 chmod +x "$work/psql"
 export STUB_DIR="$work" PGDUET_PSQL="$work/psql"
@@ -22,6 +50,57 @@ bin/pgduet ddl "SELECT 1" 2>/dev/null || bad "ddl must succeed when every step d
 if out=$(STUB_REFRESH=fail bin/pgduet ddl "SELECT 1" 2>&1); then bad "ddl must not exit 0 when trigger regeneration failed"; else rc=$?; fi
 same "$rc" 1 "exit status of ddl after a failed regeneration"
 case "$out" in *"do not run it again"*) ;; *) bad "ddl must say that the SQL itself is in place: $out" ;; esac
+
+# The preview asks both databases. Even --yes must not turn it into a purge.
+for args in '--dry-run' '--purge --dry-run' '--dry-run --yes --purge'; do
+    : > "$work/sql"
+    # shellcheck disable=SC2086
+    out="$(bin/pgduet teardown $args </dev/null 2>&1)" || bad "preview failed for $args: $out"
+    same "$(grep -c '^BEGIN READ ONLY;' "$work/sql")" 2 "one read-only preview on each node"
+    if grep -Eq 'DROP |ALTER |pg_drop_replication_slot|remove_table' "$work/sql"; then
+        bad "teardown preview changed a node"
+    fi
+    case "$out" in *"node a"*"node b"*"no changes"*) ;; *) bad "incomplete preview: $out" ;; esac
+done
+if STUB_TEARDOWN=second-wrong bin/pgduet teardown --dry-run </dev/null >/dev/null 2>&1; then
+    bad "the preview must reject a wrong peer"
+fi
+
+# Resolve both node identities before either subscription can be dropped.
+for failure in second-unreachable second-wrong second-read-only second-collision second-subscription; do
+    : > "$work/sql"
+    if out=$(STUB_TEARDOWN="$failure" bin/pgduet teardown --yes --purge 2>&1); then
+        bad "teardown accepted $failure"
+    else
+        same "$?" 1 "exit status of teardown for $failure"
+    fi
+    case "$out" in *"node b"*) ;; *) bad "teardown must identify node b: $out" ;; esac
+    if [ "$failure" = second-subscription ]; then
+        case "$out" in *"pgduet_sub"*"slot"*"publication"*) ;; *) bad "name the subscription settings to inspect: $out" ;; esac
+    fi
+    if grep -Eq 'DROP |ALTER |pg_drop_replication_slot|remove_table' "$work/sql"; then
+        bad "teardown sent a change before confirming both endpoints"
+    fi
+done
+
+# An empty replacement database is valid. A failed inspection is not proof
+# that an old slot or the pgduet schema is absent.
+for failure in schema-error schema-empty schema-bad slot-error slot-bad slot-active drop-error; do
+    : > "$work/sql"
+    if out=$(STUB_TEARDOWN="$failure" bin/pgduet teardown --yes --purge 2>&1); then
+        bad "teardown reported success after $failure"
+    else
+        same "$?" 1 "exit status of teardown after $failure"
+    fi
+    case "$out" in *"node a"*) ;; *) bad "teardown must name the affected node: $out" ;; esac
+    if grep -Eq 'DROP PUBLICATION|remove_table|DROP SCHEMA' "$work/sql"; then
+        bad "teardown continued after $failure"
+    fi
+done
+: > "$work/sql"
+STUB_TEARDOWN=empty bin/pgduet teardown --yes --purge 2>/dev/null || bad "teardown of empty databases must be safe to repeat"
+
+if grep -Eq 'DROP |ALTER |pg_drop_replication_slot|remove_table' "$work/sql"; then bad "empty endpoints must see no changes"; fi
 
 # The functions of the CLI without running a command.
 eval "$(sed '$d' bin/pgduet)"

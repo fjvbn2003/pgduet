@@ -33,6 +33,23 @@ eq "$(sb "SELECT count(*) FROM pg_tables WHERE schemaname = 'public'")" 0 "B's d
 sa "INSERT INTO rbt (v) VALUES ('written while B was gone')" >/dev/null
 eq "$(sa "SELECT count(*) FROM pg_replication_slots WHERE slot_name = 'pgduet_sub' AND NOT active")" 1 "A still holds the slot the lost B used"
 
+# A different database may already use one of our object names. A missing
+# registry is no proof that a similarly named publication belongs to us.
+sb "CREATE PUBLICATION pgduet_pub" >/dev/null || fail "create unrelated publication"
+out="$(pgduet teardown --yes --purge 2>&1)"; rc=$?
+eq "$rc" 1 "teardown stops on an unrecognized publication"
+eq "$(sa "SELECT count(*) FROM pg_subscription WHERE subname = 'pgduet_sub'")" 1 "A still has its subscription"
+eq "$(sb "SELECT count(*) FROM pg_publication WHERE pubname = 'pgduet_pub'")" 1 "B keeps the unrelated publication"
+sb "DROP PUBLICATION pgduet_pub" >/dev/null || fail "remove the fixture publication"
+
+out="$(pgduet teardown --purge --dry-run </dev/null 2>&1)"; rc=$?
+eq "$rc" 0 "preview accepts an empty replacement"
+case "$out" in
+    *"node b: pgduet is absent"*"node a: confirmed ID 1"*"no changes"*) pass "preview distinguishes a new B from the existing A" ;;
+    *) fail "unexpected replacement preview: $out" ;;
+esac
+eq "$(sa "SELECT count(*) FROM pg_replication_slots WHERE slot_name = 'pgduet_sub'")" 1 "preview preserves the orphan slot"
+
 out="$(pgduet teardown --yes --purge 2>&1)"; rc=$?
 eq "$rc" 0 "teardown succeeds with one node empty"
 case "$out" in *"dropped the leftover replication slot"*) pass "teardown reports the orphaned slot it dropped" ;; *) fail "teardown reports the orphaned slot: $out" ;; esac

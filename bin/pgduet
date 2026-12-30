@@ -72,7 +72,8 @@ Commands
                 --force            purge even if replication is not caught up
   upgrade     reinstall the SQL objects and regenerate the per-table triggers
                 --dry-run          check both installed node IDs without executing the migration
-  teardown    stop replication and remove triggers
+  teardown    check both nodes, stop replication and remove triggers
+                --dry-run          inspect the targets without changing either node
                 --purge            also drop the pgduet_* columns and the pgduet schema
                 --yes              do not ask
   version
@@ -1514,28 +1515,89 @@ cmd_upgrade() {
     warn_unmanaged $dropped
 }
 
+# Dropping the first subscription can also drop a slot on its peer. Inspect
+# both databases before sending any change. A replacement can be empty.
+teardown_target() {
+    q "$1" -v expected="$(node_num "$1")" <<'SQL'
+BEGIN READ ONLY;
+SET LOCAL search_path = pg_catalog;
+SELECT pg_is_in_recovery() OR current_setting('default_transaction_read_only') = 'on' AS read_only,
+       to_regnamespace('pgduet') IS NOT NULL AS installed \gset
+\if :read_only
+SELECT 'read_only';
+\elif :installed
+SELECT CASE WHEN (SELECT node_id FROM pgduet.node) IS DISTINCT FROM :'expected'::int THEN 'wrong_node'
+            WHEN to_regclass('pgduet.managed') IS NULL THEN 'incomplete'
+            WHEN EXISTS (
+                SELECT FROM pg_subscription
+                WHERE subdbid = (SELECT oid FROM pg_database WHERE datname = current_database())
+                  AND subname = 'pgduet_sub'
+                  AND ((subslotname IS NOT NULL AND subslotname <> 'pgduet_sub')
+                       OR (subslotname IS NULL AND subenabled)
+                       OR cardinality(subpublications) IS DISTINCT FROM 2
+                       OR (subpublications @> ARRAY['pgduet_pub','pgduet_pub_meta']::text[]) IS NOT TRUE)
+            ) THEN 'foreign_subscription'
+            WHEN EXISTS (SELECT FROM pg_replication_slots WHERE slot_name = 'pgduet_sub'
+                         AND (database IS DISTINCT FROM current_database() OR plugin IS DISTINCT FROM 'pgoutput'))
+            THEN 'conflict'
+            ELSE 'installed' END;
+\else
+SELECT CASE WHEN EXISTS (SELECT FROM pg_subscription WHERE subname = 'pgduet_sub'
+                         AND subdbid = (SELECT oid FROM pg_database WHERE datname = current_database()))
+              OR EXISTS (SELECT FROM pg_publication WHERE pubname IN ('pgduet_pub', 'pgduet_pub_meta'))
+              OR EXISTS (SELECT FROM pg_replication_slots WHERE slot_name = 'pgduet_sub')
+            THEN 'conflict' ELSE 'empty' END;
+\endif
+COMMIT;
+SQL
+}
+
 cmd_teardown() {
-    local purge=0 yes=0
+    local purge=0 yes=0 preview=0
     while [ $# -gt 0 ]; do
         case "$1" in
             --purge) purge=1; shift ;;
             --yes) yes=1; shift ;;
+            --dry-run) preview=1; shift ;;
             *) die "teardown: unknown option $1" ;;
         esac
     done
-    if [ "$yes" = 0 ]; then
+    if [ "$yes" = 0 ] && [ "$preview" = 0 ]; then
         printf 'This stops replication between the two nodes' >&2
         [ "$purge" = 0 ] || printf ', drops the pgduet_* columns and the conflict log' >&2
         printf '. Type yes to continue: ' >&2
         local ans; read -r ans
         [ "$ans" = yes ] || die "aborted"
     fi
-    local n
+    local n state targets=''
     for n in a b; do
-        # DROP SUBSCRIPTION also drops the slot on the peer; if the peer is
-        # unreachable, detach from the slot and report it instead of hanging
+        state="$(teardown_target "$n")" || die "teardown: node $n: cannot inspect pgduet"
+        case "$state" in
+            installed) targets="$targets $n" ;;
+            empty) info "node $n: pgduet is absent" ;;
+            read_only) die "teardown: node $n is read-only or in recovery" ;;
+            wrong_node) die "teardown: node $n has the wrong identity. Check both connection strings" ;;
+            foreign_subscription) die "teardown: node $n: pgduet_sub has an unexpected slot or publication. Check the subscription before continuing" ;;
+            conflict) die "teardown: node $n: check which database owns the replication objects" ;;
+            *) die "teardown: node $n: cannot confirm the pgduet installation" ;;
+        esac
+    done
+    if [ "$preview" = 1 ]; then
+        for n in $targets; do
+            info "node $n: confirmed ID $(node_num "$n"), would remove replication and triggers"
+        done
+        if [ -n "$targets" ] && [ "$purge" = 1 ]; then
+            info "would also drop the pgduet_* columns and pgduet schema, including the conflict log"
+        fi
+        info "teardown: no changes made"
+        return 0
+    fi
+    [ -n "$targets" ] || return 0
+    for n in $targets; do
+        # A replaced peer may have lost its slot. Detach here and inspect
+        # the remaining local slots after removing the subscriptions.
         if ! echo "DROP SUBSCRIPTION IF EXISTS pgduet_sub;" | q "$n" >/dev/null 2>&1; then
-            warn "node $n: could not drop the slot on the peer; detaching. Drop slot pgduet_sub on node $(other "$n") by hand or it will hold WAL forever"
+            warn "node $n: could not remove the peer slot. Detaching the subscription. Verify pgduet_sub on node $(other "$n") before rebuilding"
             q "$n" <<'EOF' >/dev/null
 ALTER SUBSCRIPTION pgduet_sub DISABLE;
 ALTER SUBSCRIPTION pgduet_sub SET (slot_name = NONE);
@@ -1547,23 +1609,24 @@ EOF
     # orphan: the peer that used it was rebuilt, or its subscription was detached
     # above. It would hold WAL forever and make the next init refuse to start.
     local left
-    for n in a b; do
+    for n in $targets; do
         left="$(q "$n" <<'EOF'
-SELECT CASE WHEN active THEN 'active' ELSE 'dropped' END
-FROM pg_replication_slots WHERE slot_name = 'pgduet_sub' AND database = current_database();
+SELECT COALESCE((SELECT CASE WHEN active THEN 'active' ELSE 'inactive' END
+                 FROM pg_replication_slots
+                 WHERE slot_name = 'pgduet_sub' AND database = current_database()), 'absent');
 EOF
-)" || left=""
+)" || die "teardown: node $n: cannot check replication slot pgduet_sub"
         case "$left" in
-            dropped) echo "SELECT pg_drop_replication_slot('pgduet_sub');" | q "$n" >/dev/null \
-                         && info "node $n: dropped the leftover replication slot pgduet_sub" \
-                         || warn "node $n: could not drop the leftover replication slot pgduet_sub; drop it by hand" ;;
-            active)  warn "node $n: replication slot pgduet_sub is still in use by a connection; drop it by hand once it is idle" ;;
+            absent) ;;
+            inactive)
+                echo "SELECT pg_drop_replication_slot('pgduet_sub');" | q "$n" >/dev/null \
+                    || die "teardown: node $n: failed to drop pgduet_sub. Check the slot before continuing"
+                info "node $n: dropped the leftover replication slot pgduet_sub" ;;
+            active) die "teardown: node $n: pgduet_sub is still active. Check which connection is using it" ;;
+            *) die "teardown: node $n: unknown state of replication slot pgduet_sub" ;;
         esac
     done
-    for n in a b; do
-        if [ "$(echo "SELECT to_regnamespace('pgduet') IS NOT NULL;" | q "$n")" != t ]; then
-            continue
-        fi
+    for n in $targets; do
         { forget_dropped_sql; cat <<'EOF'
 DROP PUBLICATION IF EXISTS pgduet_pub;
 DROP PUBLICATION IF EXISTS pgduet_pub_meta;
@@ -1572,7 +1635,26 @@ WHERE EXISTS (SELECT FROM pg_class c WHERE c.oid = rel::oid);
 EOF
         } | q "$n" -v drop="$purge" -1 >/dev/null
         if [ "$purge" = 1 ]; then
-            echo "DROP SCHEMA pgduet CASCADE;" | q "$n" >/dev/null
+            # A health check may lock managed before node, while DROP SCHEMA
+            # can take them in the opposite order. Give a busy reader time to
+            # finish without holding either lock. Never retry the DROP itself.
+            q "$n" -1 -f - >/dev/null <<'EOF' || die "teardown: node $n: purge incomplete. Check both databases"
+SET LOCAL search_path = pg_catalog;
+DO $purge$
+BEGIN
+    FOR remaining IN REVERSE 100..0 LOOP
+        BEGIN
+            LOCK TABLE ONLY pgduet.node, ONLY pgduet.managed IN ACCESS EXCLUSIVE MODE NOWAIT;
+            RETURN;
+        EXCEPTION WHEN lock_not_available THEN
+            IF remaining = 0 THEN RAISE; END IF;
+        END;
+        -- The exception rolled back this attempt, including its first lock.
+        PERFORM pg_sleep(0.05);
+    END LOOP;
+END $purge$;
+DROP SCHEMA pgduet CASCADE;
+EOF
         fi
         info "node $n: replication removed"
     done

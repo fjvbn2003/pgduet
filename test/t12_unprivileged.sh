@@ -225,6 +225,9 @@ has "$out" "OK     public.items" "and compares the tables"
 out="$(pgduet teardown --yes --purge 2>&1)"; rc=$?
 eq "$rc" 0 "teardown --purge as duet"
 [ "$rc" = 0 ] || printf '%s\n' "$out" | sed 's/^/        /'
+inspection="$(cat "$TEST_DIR/../sql/check-teardown.sql")" || exit 1
+eq "$(da "$inspection")" "t|t|t|t" "duet can confirm removal on A"
+eq "$(db "$inspection")" "t|t|t|t" "duet can confirm removal on B"
 both "SELECT count(*) FROM pg_subscription" 0 "no subscription left"
 both "SELECT count(*) FROM pg_replication_slots" 0 "no replication slot left"
 both "SELECT count(*) FROM pg_publication" 0 "no publication left"
