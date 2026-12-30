@@ -410,13 +410,16 @@ part_haproxy() {
 # ---------------------------------------------------------------- systemd
 # verify_unit FILE: 0 if systemd-analyze has nothing to say about this unit. The output is left in VERIFY_OUT.
 verify_unit() {
-    local rc=0 only=''
-    # Without this option the exit status is 0 whatever it finds. Older versions do not have it.
-    if systemd-analyze --help 2>/dev/null | grep -q recursive-errors; then only=--recursive-errors=no; fi
+    local rc=0 only='' help='' name="${1##*/}"
+    # Older analyzers lack --recursive-errors and can report unit errors with status 0.
+    # Read both outputs in full. Under pipefail an early grep match can kill its producer.
+    if help="$(systemd-analyze --help 2>/dev/null)" && [[ $help == *--recursive-errors* ]]; then
+        only=--recursive-errors=no
+    fi
     # It wants a runtime directory even where there is no user session.
     # shellcheck disable=SC2086
     VERIFY_OUT="$(XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-$WORK/runtime}" systemd-analyze --user $only verify "$1" 2>&1)" || rc=$?
-    [ "$rc" = 0 ] && ! printf '%s\n' "$VERIFY_OUT" | grep -q "$(basename "$1" .service)"
+    [[ $rc == 0 && $VERIFY_OUT != *"${name%.service}"* ]]
 }
 main_pid() { systemctl --user show -p MainPID "$UNIT" | cut -d= -f2; }
 

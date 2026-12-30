@@ -63,6 +63,41 @@ class Documentation(unittest.TestCase):
                 self.assertIn('runtime "%s"' % command, script)
 
 
+class UnitDiagnostics(unittest.TestCase):
+    def test_verbose_analyzer_cannot_hide_a_broken_unit(self):
+        # Exercise the actual shell check without installing a user unit or starting systemd.
+        source = (ROOT / "test" / "routing.sh").read_text(encoding="utf-8")
+        check = re.search(r"^verify_unit\(\) \{.*?^\}", source, re.M | re.S).group(0)
+        stub = r"""
+set -uo pipefail
+WORK=.
+systemd-analyze() {
+    if [[ $1 == --help ]]; then
+        if [[ $mode == recent ]]; then
+            printf '%s\n' '--recursive-errors'
+            printf '%1048576s\n' ''
+        fi
+        return 0
+    fi
+    if [[ $mode == recent && $2 != --recursive-errors=no ]]; then return 8; fi
+    if [[ $mode == old && $2 != verify ]]; then return 9; fi
+    printf '%s\n' "$diagnostic"
+    printf '%1048576s\n' ''
+    return "$result"
+}
+mode=$1 diagnostic=$2 result=$3
+verify_unit examples/routing/pgduet-serve.service
+"""
+        for mode in ("old", "recent"):
+            for diagnostic, result, expected in (("other.service: warning", 0, 0),
+                                                  ("pgduet-serve.service: missing program", 0, 1),
+                                                  ("verification failed", 1, 1)):
+                with self.subTest(mode=mode, diagnostic=diagnostic):
+                    run = subprocess.run(["bash", "-c", check + "\n" + stub, "verify", mode, diagnostic, str(result)],
+                                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=10)
+                    self.assertEqual(run.returncode, expected, run.stderr[:512])
+
+
 class Replacements(unittest.TestCase):
     """The patterns of test/routing.sh, so that a changed example fails here and not first in CI."""
 
