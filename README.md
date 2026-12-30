@@ -39,13 +39,13 @@ Here the app writes only to A. Route the next read to A if the session needs its
 
 ## Before you deploy
 
-> **Read this first.** A majority of two requires both nodes. pgduet does
-> not wait for that majority. By default, both sites accept writes even when
-> they cannot reach each other. If both sides change the
-> **same row** during that time, only one change survives once they reconnect;
-> the other is discarded. Every discarded write is kept in
-> `pgduet.conflict_log` (with the full row), but nothing merges it back for
-> you. If that is not acceptable for your data, do not use pgduet.
+> **Concurrent edits to one row can overwrite each other.**
+> By default, each node accepts writes even when the link is down.
+> Suppose A changes the shipping address and B changes the phone number on
+> the same order. After replication catches up, one whole row survives.
+> Compare the displaced row in `pgduet.conflict_log` with your application
+> history. If every edit must survive, keep this configuration out of the
+> order write path.
 
 Status: experimental (0.1.0). Tested with PostgreSQL 16 to 19 in Docker (see
 [PostgreSQL versions](docs/versions.md)), and with PostgreSQL 16 on two
