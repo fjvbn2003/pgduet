@@ -113,11 +113,16 @@ bin/pgduet check --json
 bin/pgduet check --prometheus --max-lag-bytes 16777216
 ```
 
-애플리케이션의 쓰기 노드를 한 곳으로 지정했다면
-`bin/pgduet check --app-role orders_app --writer a --json`으로 두 노드의
-권한을 조회하세요. 계획된 전환 중 쓰기 권한을 모두 회수했을 때는
-`--writer none`으로 점검합니다. 명령은 권한을 변경하지 않습니다.
-[한계와 전환 순서](docs/operations.ko.md#애플리케이션-쓰기-노드-한-곳만-허용)를 확인하세요.
+A만 주문을 받는다면 `bin/pgduet check --app-role orders_app --writer a --json`으로
+양쪽 권한을 확인하세요. 전환을 앞두고 쓰기 권한을 모두 회수해도 이미 입력한 주문은
+나중에 확정될 수 있습니다. [2번 주문이 뒤늦게 나타난 이유](docs/drain.ko.md)를 그림으로 볼 수 있습니다.
+
+새 연결을 막고 권한을 회수한 뒤에는 [점검 전용 계정](docs/operations.ko.md#점검-전용-계정)으로
+앱 연결과 2단계 커밋을 기다리는 거래도 확인하세요.
+
+```sh
+bin/pgduet check --app-role orders_app --writer none --check-drain --json
+```
 
 정상은 종료 코드 0, 이상 감지는 1입니다. 위 기준값은 예시입니다.
 삭제 표식 보존 기간은 예상 가능한 최장 단절 시간과 복제가 따라잡는 시간을 합한 것보다 길게 잡고, `purge --dry-run`으로 먼저 건수를 확인합니다.
@@ -126,8 +131,8 @@ bin/pgduet check --prometheus --max-lag-bytes 16777216
 먼저 확인하세요. [대량 삭제 시험](test/results/tombstone-plan.md#한국어)에서는
 삭제 9천 건을 처리하며 순차 조회로 읽은 행이 40,900,500건에서 0건으로 줄었습니다.
 
-로드 밸런서가 모든 클라이언트를 한 노드에 두었다가 그 노드가 실패할 때만 옮기게 하려면
-[`pgduet serve`](docs/routing.ko.md)를 실행하세요. 옮길 때 잃을 수 있는 것도 그 문서에 있습니다.
+[`pgduet serve`와 HAProxy 예제](docs/routing.ko.md)는 A만 목적지로 둡니다.
+한쪽 검사라도 실패하면 경로를 닫습니다. 두 서버가 다시 응답해도 운영자가 승인해야 열립니다.
 
 [운영 가이드](docs/operations.ko.md)에서 지표와 복구 순서를 확인하거나
 [Duet Lab](https://github.com/fjvbn2003/duet-lab/blob/main/README.ko.md)에서
@@ -328,6 +333,11 @@ arm64와 amd64 Docker, 서로 다른 물리 호스트의 Rocky Linux VM 한 쌍�
 프록시가 새 연결 175건을 거절했습니다. 그런데 쓰기 권한이 있는 서버에 직접 접속하면
 행이 들어갔습니다. A와 B에서 직접 쓴 행은 각각 롤백했습니다. 마지막에 두 서버에서
 확인한 주문 번호는 1, 2, 3이었습니다. 전환 전에 [프록시를 거치지 않는 경로](docs/routing.ko.md)도 확인하세요.
+
+**쓰기 권한도 회수하면 끝일까요?** [별도의 주문 실험](docs/drain.ko.md)에서는
+권한을 회수하기 전에 입력한 2번이 뒤늦게 커밋됐습니다. 새로 넣는 3번은
+양쪽에서 모두 거절됐습니다. [다섯 번의 조회 기록](test/results/check-drain.json)에
+그때마다 남아 있던 연결 수가 있습니다.
 
 별도로 PostgreSQL 16.16에서 [통신 단절](test/results/ubuntu/two-guest.json)과
 [순차 재부팅](test/results/ubuntu/rolling-reboot.json)을 시험했습니다.

@@ -139,10 +139,17 @@ bin/pgduet check --json
 bin/pgduet check --prometheus --max-lag-bytes 16777216
 ```
 
-For an application with one designated writer, use
-`bin/pgduet check --app-role orders_app --writer a --json`. Use `--writer none`
-to check a grant freeze before a planned handoff. This audits grants on
-both nodes and never changes them. See [limits and recovery order](docs/operations.md#one-application-writer).
+If only A takes orders, check grants on both nodes with
+`bin/pgduet check --app-role orders_app --writer a --json`. Revoking write
+access before a handoff can still leave an order waiting to commit.
+[See when order 2 appeared](docs/drain.md).
+
+After blocking new connections and revoking writes, use a [separate monitor](docs/operations.md#separate-monitoring-account)
+to check for lingering app sessions and prepared transactions too.
+
+```sh
+bin/pgduet check --app-role orders_app --writer none --check-drain --json
+```
 
 A healthy check exits 0. A degraded check exits 1. The threshold above is an example.
 Use `purge --dry-run` to preview retention counts. Keep tombstones longer than the longest plausible outage and catch-up combined.
@@ -152,8 +159,9 @@ commit procedure](docs/operations.md#upgrade-an-installed-pair). In a
 [reproducible 9,000-row delete](test/results/tombstone-plan.md), the new lookup
 reduced rows read by sequential scans from 40,900,500 to zero.
 
-To let a load balancer keep all clients on one node and move them when that node
-fails, run [`pgduet serve`](docs/routing.md). Read there what a move can cost.
+The [HAProxy example with `pgduet serve`](docs/routing.md) sends clients only to A.
+A failed probe on either side closes the route. After recovery, an operator must
+approve reopening it.
 
 See the [operations guide](docs/operations.md) for metrics and recovery steps.
 To try a partition on a disposable pair, run
@@ -439,6 +447,11 @@ the database directly with a role that still has write access. In the
 connections while held. A direct insert on the authorized server still worked.
 We rolled it back on each side. Both servers ended with orders 1, 2 and 3.
 Check [the other ways into the database](docs/routing.md) before switching.
+
+**What if we also revoke writes?** In a [separate experiment](docs/drain.md),
+order 2 was already in an open transaction when we revoked writes. It committed
+later. Both nodes rejected new attempts to insert order 3. See the open connections
+at [all five checks](test/results/check-drain.json).
 
 The [partition](test/results/ubuntu/two-guest.json) and
 [rolling reboot](test/results/ubuntu/rolling-reboot.json) used a different

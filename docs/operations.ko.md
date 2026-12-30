@@ -59,7 +59,7 @@ Docker 테스트에서 이 역할로 점검을 실행하고 업무용 테스트 
 
 ```sh
 bin/pgduet check --app-role orders_app --writer a --json
-bin/pgduet check --app-role orders_app --writer none --json
+bin/pgduet check --app-role orders_app --writer none --check-drain --json
 bin/pgduet check --app-role orders_app --writer b --prometheus
 ```
 
@@ -69,10 +69,11 @@ bin/pgduet check --app-role orders_app --writer b --prometheus
 
 1. 최초 권한과 복제 상태를 확인한 뒤 쓰기를 멈추고 진행 중인 트랜잭션과
    커넥션 풀을 비우세요. 다른 접근 경로도 격리하세요.
-2. 조직의 권한 관리 절차로 A의 쓰기 권한을 회수하세요. `--writer none`을
-   확인하고 실제 계정으로 양쪽 모두 쓰기가 거부되는지 시험하세요. 복제가
-   따라오면 `verify --wait 60 --fk`를 실행하고 승인된 쓰기 기록과 두 사본을
-   대조하세요.
+2. 조직의 권한 관리 절차로 A의 쓰기 권한을 회수하세요. 실제 앱 계정으로
+   양쪽 모두 쓰기가 거부되는지 시험하고 그 연결도 닫으세요. `--writer none`은
+   권한을 봅니다. [`--check-drain`을 붙여](drain.ko.md) 남은 연결과 준비된 거래까지
+   확인하세요. 복제가 따라오면 `verify --wait 60 --fk`를 실행하고 앱이 성공을
+   알린 주문과 두 사본을 대조하세요.
 3. 운영자 검토를 거쳐 B에 최소 권한을 부여하세요. `--writer b`를 확인하고
    양쪽에서 실제 애플리케이션 계정으로 롤백할 쓰기를 시험한 후 B 경로만
    여세요. 마이그레이션이나 권한 변경 뒤에도 다시 점검하세요.
@@ -91,6 +92,11 @@ JSON의 `reasons`와 Prometheus의 장애 레이블에는 `a_` 또는 `b_` 뒤�
 `unexpected_writer` 중 하나가 붙습니다. 목록이 다르면 `managed_tables_mismatch`를
 표시합니다. 역할 이름은 레이블로 내보내지 않습니다.
 
+`--check-drain`은 `--writer none`과 함께 양쪽을 검사할 때만 쓸 수 있습니다.
+해당 DB에 앱 로그인 세션이 남으면 `a_app_sessions`, 2단계 커밋을 기다리는
+거래가 있으면 `a_prepared_transactions`, 조회를 마치지 못하면 `a_drain_check`가
+나올 수 있습니다. B에서는 `b_`로 시작합니다. [예시와 한계](drain.ko.md)를 확인하세요.
+
 이 검사는 각 노드의 카탈로그를 서로 다른 시점에 읽습니다. 네트워크 격리나
 실제 쓰기의 성공을 보장하지 않습니다. SECURITY DEFINER 함수, 쓰기 가능한 뷰,
 행 보안 정책, 시퀀스, 데이터베이스 접속 및 인증 규칙, 복제 사용자와 다른
@@ -105,7 +111,7 @@ JSON의 `reasons`와 Prometheus의 장애 레이블에는 `a_` 또는 `b_` 뒤�
 양쪽 관리 목록에서 모두 빠진 이름은 목록끼리 비교해도 찾을 수 없습니다.
 
 ```sh
-bin/pgduet check --app-role orders_app --writer none --json
+bin/pgduet check --app-role orders_app --writer none --check-drain --json
 bin/pgduet wait --timeout 60
 bin/pgduet verify --require-table public.orders --require-table public.customers --fk
 ```
@@ -234,8 +240,11 @@ pgduet의 SQL 함수와 테이블별 트리거를 갱신하는 절차입니다. 
    트리거를 다시 생성하지 않습니다. 실제 적용에 필요한 모든 권한과 데이터,
    잠금 상태까지 보장하지 않습니다.
 
+   설치된 CLI가 `--check-drain`을 지원하지 않으면 점검을 건너뛰지 마세요.
+   [연결과 준비된 거래](drain.ko.md)를 양쪽에서 직접 확인한 뒤 진행하세요.
+
    ```sh
-   bin/pgduet check --app-role orders_app --writer none --json
+   bin/pgduet check --app-role orders_app --writer none --check-drain --json
    bin/pgduet verify --wait 60 --fk
    bin/pgduet upgrade --dry-run
    ```

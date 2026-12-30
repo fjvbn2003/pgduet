@@ -3,6 +3,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 export PGDUET_A_DSN=unused PGDUET_B_DSN=unused PGDUET_PSQL=false
+rejections=0
 reject() {
     local message="$1" out
     shift
@@ -10,6 +11,7 @@ reject() {
         printf 'expected rejection (%s), got %s\n' "$message" "$out" >&2
         exit 1
     fi
+    rejections=$((rejections + 1))
 }
 reject "invalid table name" conflicts --table $'public.acct\nanother'
 reject "invalid table name" add-table $'\npublic.acct'
@@ -35,7 +37,7 @@ case "$rc $out" in
     '1 '*'"healthy":false'*'a_unconfigured'*'b_unconfigured'*) ;;
     *) echo "unconfigured probes must fail without opening a default connection" >&2; exit 1 ;;
 esac
-echo "13 offline validation cases passed"
+echo "$rejections invalid inputs rejected. Help and unconfigured checks passed."
 test/ownership.sh
 bash test/assertions.sh
 bash test/check-benchmark.sh
@@ -46,6 +48,7 @@ bash test/check-cli.sh
 # The recorded example and "pgduet serve" are optional for Bash-only installations.
 if command -v python3 >/dev/null 2>&1; then
     python3 -B test/test_replay.py
+    python3 -B test/test_drain.py
     python3 -B test/test_serve.py
     python3 -B test/test_routing_examples.py
 fi

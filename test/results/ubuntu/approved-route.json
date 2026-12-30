@@ -1,11 +1,11 @@
 {
   "tool": "pgduet",
   "source_sha256": {
-    "bin/pgduet": "5dbc8316dc5a6442ea3d156e1707e99312acd66eb48c4b6f3fb71bae198be0c3",
+    "bin/pgduet": "7ce84c87ff8ab8b910a2c2ec1729cc55e31e2a0ac8b23033f162c4b6acfeed69",
     "sql/pgduet.sql": "eb9f9a2ee9c37203776c5f6e57d8443bfe5b10d4c29b6003025885cfbc4cba08",
     "lib/serve.py": "120012270435c855321389bc08c58f158d5894cc7dbe6d4adb497df228f57a49"
   },
-  "exercise": "https://github.com/fjvbn2003/duet-lab/tree/bb52b8b582cea7b8f71a9b22cf6f8a3c0ddaf0a0/examples/approved_route",
+  "exercise": "https://github.com/fjvbn2003/duet-lab/tree/54cc45f6c3f6a7ca585a82938199635ca827a85b/examples/approved_route",
   "environment": {
     "os": "Ubuntu 24.04.5 LTS",
     "architecture": "amd64",
@@ -17,10 +17,10 @@
   },
   "runs": [
     {
-      "started": "2026-12-30T11:32:22+00:00",
-      "pgduet": "37f1683c0bf5362870ae40542f33aeabfe23f32d",
+      "started": "2026-12-30T18:46:02+00:00",
+      "pgduet": "7c43941ca9c91937f35e6e56a7ef3ead306cbf7b",
       "pinned": "docker.io/library/postgres@sha256:8c56a5f8982cf54400049fdfa1887ac6c3894f9a3c2e1c96646a69a7b9751084",
-      "input_sha": "bb52b8b582cea7b8f71a9b22cf6f8a3c0ddaf0a0",
+      "input_sha": "54cc45f6c3f6a7ca585a82938199635ca827a85b",
       "driver_sha256": "3f206578978763b37163703a513bdfdaebabd60af8fb456c1984dae5d471bfbf",
       "guests": 2,
       "transport": "WireGuard",
@@ -77,14 +77,14 @@
         "moves_b": 0
       },
       "matches_local": true,
-      "finished": "2026-12-30T11:33:54+00:00",
+      "finished": "2026-12-30T18:47:52+00:00",
       "cleaned": true
     },
     {
-      "started": "2026-12-30T11:33:59+00:00",
-      "pgduet": "37f1683c0bf5362870ae40542f33aeabfe23f32d",
+      "started": "2026-12-30T18:47:58+00:00",
+      "pgduet": "7c43941ca9c91937f35e6e56a7ef3ead306cbf7b",
       "pinned": "docker.io/library/postgres@sha256:a3b48114862b375a73475637947e96ac529f8833eb805f85e9b3c7257e5f03e8",
-      "input_sha": "bb52b8b582cea7b8f71a9b22cf6f8a3c0ddaf0a0",
+      "input_sha": "54cc45f6c3f6a7ca585a82938199635ca827a85b",
       "driver_sha256": "3f206578978763b37163703a513bdfdaebabd60af8fb456c1984dae5d471bfbf",
       "guests": 2,
       "transport": "WireGuard",
@@ -141,7 +141,7 @@
         "moves_b": 0
       },
       "matches_local": true,
-      "finished": "2026-12-30T11:35:29+00:00",
+      "finished": "2026-12-30T18:49:39+00:00",
       "cleaned": true
     }
   ]

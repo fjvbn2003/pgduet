@@ -1,0 +1,569 @@
+{
+  "pgduet": "7c43941ca9c91937f35e6e56a7ef3ead306cbf7b",
+  "bin_sha256": "7ce84c87ff8ab8b910a2c2ec1729cc55e31e2a0ac8b23033f162c4b6acfeed69",
+  "method": "Five checks per server version on a local Docker pair, then the same observations using one PostgreSQL per KubeVirt guest. Each check uses the app login on fresh connections to try order 3 on both nodes.",
+  "guest_os": "Ubuntu 24.04.5 LTS",
+  "runtime": "rootless Podman 4.9.3",
+  "local": [
+    {
+      "driver": "3.3.11",
+      "foreign_keys": true,
+      "image": "sha256:8c56a5f8982cf54400049fdfa1887ac6c3894f9a3c2e1c96646a69a7b9751084",
+      "pgduet_sha256": "7ce84c87ff8ab8b910a2c2ec1729cc55e31e2a0ac8b23033f162c4b6acfeed69",
+      "stages": [
+        {
+          "drain_healthy": false,
+          "drain_reasons": [
+            "a_app_sessions"
+          ],
+          "login_sessions": {
+            "A": 1,
+            "B": 0
+          },
+          "order_3_insert_sqlstate": {
+            "A": "42501",
+            "B": "42501"
+          },
+          "phase": "after_revoke_before_commit",
+          "visible_orders": {
+            "A": [
+              1
+            ],
+            "B": [
+              1
+            ]
+          },
+          "writer_none_healthy": true
+        },
+        {
+          "drain_healthy": false,
+          "drain_reasons": [
+            "a_app_sessions"
+          ],
+          "login_sessions": {
+            "A": 1,
+            "B": 0
+          },
+          "order_3_insert_sqlstate": {
+            "A": "42501",
+            "B": "42501"
+          },
+          "phase": "committed_and_replicated_connection_idle",
+          "visible_orders": {
+            "A": [
+              1,
+              2
+            ],
+            "B": [
+              1,
+              2
+            ]
+          },
+          "writer_none_healthy": true
+        },
+        {
+          "drain_healthy": true,
+          "drain_reasons": [],
+          "login_sessions": {
+            "A": 0,
+            "B": 0
+          },
+          "order_3_insert_sqlstate": {
+            "A": "42501",
+            "B": "42501"
+          },
+          "phase": "connection_closed",
+          "visible_orders": {
+            "A": [
+              1,
+              2
+            ],
+            "B": [
+              1,
+              2
+            ]
+          },
+          "writer_none_healthy": true
+        },
+        {
+          "drain_healthy": false,
+          "drain_reasons": [
+            "a_app_sessions"
+          ],
+          "login_sessions": {
+            "A": 1,
+            "B": 0
+          },
+          "order_3_insert_sqlstate": {
+            "A": "42501",
+            "B": "42501"
+          },
+          "phase": "new_connection_after_check",
+          "visible_orders": {
+            "A": [
+              1,
+              2
+            ],
+            "B": [
+              1,
+              2
+            ]
+          },
+          "writer_none_healthy": true
+        },
+        {
+          "drain_healthy": true,
+          "drain_reasons": [],
+          "login_sessions": {
+            "A": 0,
+            "B": 0
+          },
+          "order_3_insert_sqlstate": {
+            "A": "42501",
+            "B": "42501"
+          },
+          "phase": "closed_again",
+          "visible_orders": {
+            "A": [
+              1,
+              2
+            ],
+            "B": [
+              1,
+              2
+            ]
+          },
+          "writer_none_healthy": true
+        }
+      ],
+      "version": "16.16"
+    },
+    {
+      "driver": "3.3.11",
+      "foreign_keys": true,
+      "image": "sha256:a3b48114862b375a73475637947e96ac529f8833eb805f85e9b3c7257e5f03e8",
+      "pgduet_sha256": "7ce84c87ff8ab8b910a2c2ec1729cc55e31e2a0ac8b23033f162c4b6acfeed69",
+      "stages": [
+        {
+          "drain_healthy": false,
+          "drain_reasons": [
+            "a_app_sessions"
+          ],
+          "login_sessions": {
+            "A": 1,
+            "B": 0
+          },
+          "order_3_insert_sqlstate": {
+            "A": "42501",
+            "B": "42501"
+          },
+          "phase": "after_revoke_before_commit",
+          "visible_orders": {
+            "A": [
+              1
+            ],
+            "B": [
+              1
+            ]
+          },
+          "writer_none_healthy": true
+        },
+        {
+          "drain_healthy": false,
+          "drain_reasons": [
+            "a_app_sessions"
+          ],
+          "login_sessions": {
+            "A": 1,
+            "B": 0
+          },
+          "order_3_insert_sqlstate": {
+            "A": "42501",
+            "B": "42501"
+          },
+          "phase": "committed_and_replicated_connection_idle",
+          "visible_orders": {
+            "A": [
+              1,
+              2
+            ],
+            "B": [
+              1,
+              2
+            ]
+          },
+          "writer_none_healthy": true
+        },
+        {
+          "drain_healthy": true,
+          "drain_reasons": [],
+          "login_sessions": {
+            "A": 0,
+            "B": 0
+          },
+          "order_3_insert_sqlstate": {
+            "A": "42501",
+            "B": "42501"
+          },
+          "phase": "connection_closed",
+          "visible_orders": {
+            "A": [
+              1,
+              2
+            ],
+            "B": [
+              1,
+              2
+            ]
+          },
+          "writer_none_healthy": true
+        },
+        {
+          "drain_healthy": false,
+          "drain_reasons": [
+            "a_app_sessions"
+          ],
+          "login_sessions": {
+            "A": 1,
+            "B": 0
+          },
+          "order_3_insert_sqlstate": {
+            "A": "42501",
+            "B": "42501"
+          },
+          "phase": "new_connection_after_check",
+          "visible_orders": {
+            "A": [
+              1,
+              2
+            ],
+            "B": [
+              1,
+              2
+            ]
+          },
+          "writer_none_healthy": true
+        },
+        {
+          "drain_healthy": true,
+          "drain_reasons": [],
+          "login_sessions": {
+            "A": 0,
+            "B": 0
+          },
+          "order_3_insert_sqlstate": {
+            "A": "42501",
+            "B": "42501"
+          },
+          "phase": "closed_again",
+          "visible_orders": {
+            "A": [
+              1,
+              2
+            ],
+            "B": [
+              1,
+              2
+            ]
+          },
+          "writer_none_healthy": true
+        }
+      ],
+      "version": "19.0"
+    }
+  ],
+  "two_guests": [
+    {
+      "started": "2026-12-30T18:49:46+00:00",
+      "pgduet": "7c43941ca9c91937f35e6e56a7ef3ead306cbf7b",
+      "pinned": "docker.io/library/postgres@sha256:8c56a5f8982cf54400049fdfa1887ac6c3894f9a3c2e1c96646a69a7b9751084",
+      "input_sha": "54cc45f6c3f6a7ca585a82938199635ca827a85b",
+      "driver_sha256": "41849d24feee674dd3b4056e1c56c37867f57660f9892c31f51976cd0163c172",
+      "guests": 2,
+      "transport": "WireGuard",
+      "exercise": "five-drain-checks",
+      "result": {
+        "version": "16.16",
+        "driver": "3.3.11",
+        "image": "sha256:8c56a5f8982cf54400049fdfa1887ac6c3894f9a3c2e1c96646a69a7b9751084",
+        "stages": [
+          {
+            "phase": "after_revoke_before_commit",
+            "writer_none_healthy": true,
+            "drain_healthy": false,
+            "drain_reasons": [
+              "a_app_sessions"
+            ],
+            "order_3_insert_sqlstate": {
+              "A": "42501",
+              "B": "42501"
+            },
+            "login_sessions": {
+              "A": 1,
+              "B": 0
+            },
+            "visible_orders": {
+              "A": [
+                1
+              ],
+              "B": [
+                1
+              ]
+            }
+          },
+          {
+            "phase": "committed_and_replicated_connection_idle",
+            "writer_none_healthy": true,
+            "drain_healthy": false,
+            "drain_reasons": [
+              "a_app_sessions"
+            ],
+            "order_3_insert_sqlstate": {
+              "A": "42501",
+              "B": "42501"
+            },
+            "login_sessions": {
+              "A": 1,
+              "B": 0
+            },
+            "visible_orders": {
+              "A": [
+                1,
+                2
+              ],
+              "B": [
+                1,
+                2
+              ]
+            }
+          },
+          {
+            "phase": "connection_closed",
+            "writer_none_healthy": true,
+            "drain_healthy": true,
+            "drain_reasons": [],
+            "order_3_insert_sqlstate": {
+              "A": "42501",
+              "B": "42501"
+            },
+            "login_sessions": {
+              "A": 0,
+              "B": 0
+            },
+            "visible_orders": {
+              "A": [
+                1,
+                2
+              ],
+              "B": [
+                1,
+                2
+              ]
+            }
+          },
+          {
+            "phase": "new_connection_after_check",
+            "writer_none_healthy": true,
+            "drain_healthy": false,
+            "drain_reasons": [
+              "a_app_sessions"
+            ],
+            "order_3_insert_sqlstate": {
+              "A": "42501",
+              "B": "42501"
+            },
+            "login_sessions": {
+              "A": 1,
+              "B": 0
+            },
+            "visible_orders": {
+              "A": [
+                1,
+                2
+              ],
+              "B": [
+                1,
+                2
+              ]
+            }
+          },
+          {
+            "phase": "closed_again",
+            "writer_none_healthy": true,
+            "drain_healthy": true,
+            "drain_reasons": [],
+            "order_3_insert_sqlstate": {
+              "A": "42501",
+              "B": "42501"
+            },
+            "login_sessions": {
+              "A": 0,
+              "B": 0
+            },
+            "visible_orders": {
+              "A": [
+                1,
+                2
+              ],
+              "B": [
+                1,
+                2
+              ]
+            }
+          }
+        ],
+        "foreign_keys": true,
+        "pgduet_sha256": "7ce84c87ff8ab8b910a2c2ec1729cc55e31e2a0ac8b23033f162c4b6acfeed69"
+      },
+      "matches_local": true,
+      "finished": "2026-12-30T18:50:45+00:00",
+      "cleaned": true
+    },
+    {
+      "started": "2026-12-30T18:50:51+00:00",
+      "pgduet": "7c43941ca9c91937f35e6e56a7ef3ead306cbf7b",
+      "pinned": "docker.io/library/postgres@sha256:a3b48114862b375a73475637947e96ac529f8833eb805f85e9b3c7257e5f03e8",
+      "input_sha": "54cc45f6c3f6a7ca585a82938199635ca827a85b",
+      "driver_sha256": "41849d24feee674dd3b4056e1c56c37867f57660f9892c31f51976cd0163c172",
+      "guests": 2,
+      "transport": "WireGuard",
+      "exercise": "five-drain-checks",
+      "result": {
+        "version": "19.0",
+        "driver": "3.3.11",
+        "image": "sha256:a3b48114862b375a73475637947e96ac529f8833eb805f85e9b3c7257e5f03e8",
+        "stages": [
+          {
+            "phase": "after_revoke_before_commit",
+            "writer_none_healthy": true,
+            "drain_healthy": false,
+            "drain_reasons": [
+              "a_app_sessions"
+            ],
+            "order_3_insert_sqlstate": {
+              "A": "42501",
+              "B": "42501"
+            },
+            "login_sessions": {
+              "A": 1,
+              "B": 0
+            },
+            "visible_orders": {
+              "A": [
+                1
+              ],
+              "B": [
+                1
+              ]
+            }
+          },
+          {
+            "phase": "committed_and_replicated_connection_idle",
+            "writer_none_healthy": true,
+            "drain_healthy": false,
+            "drain_reasons": [
+              "a_app_sessions"
+            ],
+            "order_3_insert_sqlstate": {
+              "A": "42501",
+              "B": "42501"
+            },
+            "login_sessions": {
+              "A": 1,
+              "B": 0
+            },
+            "visible_orders": {
+              "A": [
+                1,
+                2
+              ],
+              "B": [
+                1,
+                2
+              ]
+            }
+          },
+          {
+            "phase": "connection_closed",
+            "writer_none_healthy": true,
+            "drain_healthy": true,
+            "drain_reasons": [],
+            "order_3_insert_sqlstate": {
+              "A": "42501",
+              "B": "42501"
+            },
+            "login_sessions": {
+              "A": 0,
+              "B": 0
+            },
+            "visible_orders": {
+              "A": [
+                1,
+                2
+              ],
+              "B": [
+                1,
+                2
+              ]
+            }
+          },
+          {
+            "phase": "new_connection_after_check",
+            "writer_none_healthy": true,
+            "drain_healthy": false,
+            "drain_reasons": [
+              "a_app_sessions"
+            ],
+            "order_3_insert_sqlstate": {
+              "A": "42501",
+              "B": "42501"
+            },
+            "login_sessions": {
+              "A": 1,
+              "B": 0
+            },
+            "visible_orders": {
+              "A": [
+                1,
+                2
+              ],
+              "B": [
+                1,
+                2
+              ]
+            }
+          },
+          {
+            "phase": "closed_again",
+            "writer_none_healthy": true,
+            "drain_healthy": true,
+            "drain_reasons": [],
+            "order_3_insert_sqlstate": {
+              "A": "42501",
+              "B": "42501"
+            },
+            "login_sessions": {
+              "A": 0,
+              "B": 0
+            },
+            "visible_orders": {
+              "A": [
+                1,
+                2
+              ],
+              "B": [
+                1,
+                2
+              ]
+            }
+          }
+        ],
+        "foreign_keys": true,
+        "pgduet_sha256": "7ce84c87ff8ab8b910a2c2ec1729cc55e31e2a0ac8b23033f162c4b6acfeed69"
+      },
+      "matches_local": true,
+      "finished": "2026-12-30T18:51:48+00:00",
+      "cleaned": true
+    }
+  ]
+}

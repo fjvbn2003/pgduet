@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 552" width="760" height="552" role="img" aria-labelledby="title desc" lang="ko">
+  <title id="title">2번 주문은 언제 보였을까?</title>
+  <desc id="desc">양쪽에서 권한 검사는 다섯 번 모두 통과했다. 권한 회수 뒤에도 A에서 커밋한 2번 주문이 양쪽에 나타났다. A의 연결이 끊긴 3번과 5번에만 추가 검사를 통과했다.</desc>
+  <rect x="1" y="1" width="758" height="550" rx="8" fill="#fcfbf6" stroke="#b7c6bd" stroke-width="2"/>
+  <text x="27" y="45" text-anchor="start" font-family="Arial, 'Apple SD Gothic Neo', 'Noto Sans CJK KR', 'Malgun Gothic', sans-serif" font-size="32" font-weight="700" fill="#183c37">2번 주문은 언제 보였을까?</text>
+  <text x="730" y="43" text-anchor="end" font-family="Consolas, 'Liberation Mono', monospace" font-size="16" font-weight="600" fill="#415954">PostgreSQL  16.16 / 19.0</text>
+  <text x="28" y="85" text-anchor="start" font-family="Arial, 'Apple SD Gothic Neo', 'Noto Sans CJK KR', 'Malgun Gothic', sans-serif" font-size="20" font-weight="500" fill="#415954">권한을 회수한 뒤 3번 주문은 A와 B에서 매번 거절됐다.</text>
+  <path d="M26 108H734" fill="none" stroke="#183c37" stroke-width="2"/>
+  <text x="28" y="140" text-anchor="start" font-family="Arial, 'Apple SD Gothic Neo', 'Noto Sans CJK KR', 'Malgun Gothic', sans-serif" font-size="19" font-weight="700" fill="#415954">A에서 한 일</text>
+  <text x="366" y="140" text-anchor="middle" font-family="Arial, 'Apple SD Gothic Neo', 'Noto Sans CJK KR', 'Malgun Gothic', sans-serif" font-size="18" font-weight="700" fill="#415954">A·B의 주문</text>
+  <text x="505" y="140" text-anchor="middle" font-family="Arial, 'Apple SD Gothic Neo', 'Noto Sans CJK KR', 'Malgun Gothic', sans-serif" font-size="18" font-weight="700" fill="#415954">앱 연결 수¹</text>
+  <text x="658" y="140" text-anchor="middle" font-family="Consolas, 'Liberation Mono', monospace" font-size="18" font-weight="700" fill="#415954">--check-drain</text>
+  <path d="M26 154H734" fill="none" stroke="#b7c6bd" stroke-width="1"/>
+  <text x="28" y="192" text-anchor="start" font-family="Consolas, 'Liberation Mono', monospace" font-size="18" font-weight="600" fill="#415954">01</text>
+  <text x="71" y="192" text-anchor="start" font-family="Arial, 'Apple SD Gothic Neo', 'Noto Sans CJK KR', 'Malgun Gothic', sans-serif" font-size="21" font-weight="500" fill="#183c37">권한 회수 직후</text>
+  <path d="M321 166h32l10 10v28h-42z" fill="#ffffff" stroke="#183c37" stroke-width="1.6"/>
+  <path d="M353 166v10h10" fill="none" stroke="#183c37" stroke-width="1.5"/>
+  <text x="341" y="193" text-anchor="middle" font-family="Consolas, 'Liberation Mono', monospace" font-size="22" font-weight="700" fill="#183c37">1</text>
+  <path d="M373 166h32l10 10v28h-42z" fill="none" stroke="#73857f" stroke-width="1.6" stroke-dasharray="5 4"/>
+  <path d="M387 185h14" fill="none" stroke="#415954" stroke-width="2"/>
+  <text x="505" y="193" text-anchor="middle" font-family="Consolas, 'Liberation Mono', monospace" font-size="23" font-weight="700" fill="#183c37">1</text>
+  <path d="M607 175v20 M617 175v20" fill="none" stroke="#9a390f" stroke-width="4"/>
+  <text x="637" y="192" text-anchor="start" font-family="Arial, 'Apple SD Gothic Neo', 'Noto Sans CJK KR', 'Malgun Gothic', sans-serif" font-size="21" font-weight="700" fill="#9a390f">보류</text>
+  <path d="M26 215H734" fill="none" stroke="#b7c6bd" stroke-width="1"/>
+  <text x="28" y="253" text-anchor="start" font-family="Consolas, 'Liberation Mono', monospace" font-size="18" font-weight="600" fill="#415954">02</text>
+  <text x="71" y="253" text-anchor="start" font-family="Arial, 'Apple SD Gothic Neo', 'Noto Sans CJK KR', 'Malgun Gothic', sans-serif" font-size="21" font-weight="500" fill="#183c37">2번 커밋 후 복제 완료</text>
+  <path d="M321 227h32l10 10v28h-42z" fill="#ffffff" stroke="#183c37" stroke-width="1.6"/>
+  <path d="M353 227v10h10" fill="none" stroke="#183c37" stroke-width="1.5"/>
+  <text x="341" y="254" text-anchor="middle" font-family="Consolas, 'Liberation Mono', monospace" font-size="22" font-weight="700" fill="#183c37">1</text>
+  <path d="M373 227h32l10 10v28h-42z" fill="#ffffff" stroke="#183c37" stroke-width="1.6"/>
+  <path d="M405 227v10h10" fill="none" stroke="#183c37" stroke-width="1.5"/>
+  <text x="393" y="254" text-anchor="middle" font-family="Consolas, 'Liberation Mono', monospace" font-size="22" font-weight="700" fill="#183c37">2</text>
+  <text x="505" y="254" text-anchor="middle" font-family="Consolas, 'Liberation Mono', monospace" font-size="23" font-weight="700" fill="#183c37">1</text>
+  <path d="M607 236v20 M617 236v20" fill="none" stroke="#9a390f" stroke-width="4"/>
+  <text x="637" y="253" text-anchor="start" font-family="Arial, 'Apple SD Gothic Neo', 'Noto Sans CJK KR', 'Malgun Gothic', sans-serif" font-size="21" font-weight="700" fill="#9a390f">보류</text>
+  <path d="M26 276H734" fill="none" stroke="#b7c6bd" stroke-width="1"/>
+  <text x="28" y="314" text-anchor="start" font-family="Consolas, 'Liberation Mono', monospace" font-size="18" font-weight="600" fill="#415954">03</text>
+  <text x="71" y="314" text-anchor="start" font-family="Arial, 'Apple SD Gothic Neo', 'Noto Sans CJK KR', 'Malgun Gothic', sans-serif" font-size="21" font-weight="500" fill="#183c37">앱 연결을 닫음</text>
+  <path d="M321 288h32l10 10v28h-42z" fill="#ffffff" stroke="#183c37" stroke-width="1.6"/>
+  <path d="M353 288v10h10" fill="none" stroke="#183c37" stroke-width="1.5"/>
+  <text x="341" y="315" text-anchor="middle" font-family="Consolas, 'Liberation Mono', monospace" font-size="22" font-weight="700" fill="#183c37">1</text>
+  <path d="M373 288h32l10 10v28h-42z" fill="#ffffff" stroke="#183c37" stroke-width="1.6"/>
+  <path d="M405 288v10h10" fill="none" stroke="#183c37" stroke-width="1.5"/>
+  <text x="393" y="315" text-anchor="middle" font-family="Consolas, 'Liberation Mono', monospace" font-size="22" font-weight="700" fill="#183c37">2</text>
+  <text x="505" y="315" text-anchor="middle" font-family="Consolas, 'Liberation Mono', monospace" font-size="23" font-weight="700" fill="#183c37">0</text>
+  <path d="M601 307l7 7 15-17" fill="none" stroke="#11614e" stroke-width="3.5"/>
+  <text x="637" y="314" text-anchor="start" font-family="Arial, 'Apple SD Gothic Neo', 'Noto Sans CJK KR', 'Malgun Gothic', sans-serif" font-size="21" font-weight="700" fill="#11614e">통과</text>
+  <path d="M26 337H734" fill="none" stroke="#b7c6bd" stroke-width="1"/>
+  <rect x="17" y="338" width="726" height="60" fill="#f9ebda"/>
+  <text x="28" y="375" text-anchor="start" font-family="Consolas, 'Liberation Mono', monospace" font-size="18" font-weight="600" fill="#415954">04</text>
+  <text x="71" y="375" text-anchor="start" font-family="Arial, 'Apple SD Gothic Neo', 'Noto Sans CJK KR', 'Malgun Gothic', sans-serif" font-size="21" font-weight="700" fill="#183c37">같은 계정으로 재접속</text>
+  <path d="M321 349h32l10 10v28h-42z" fill="#ffffff" stroke="#183c37" stroke-width="1.6"/>
+  <path d="M353 349v10h10" fill="none" stroke="#183c37" stroke-width="1.5"/>
+  <text x="341" y="376" text-anchor="middle" font-family="Consolas, 'Liberation Mono', monospace" font-size="22" font-weight="700" fill="#183c37">1</text>
+  <path d="M373 349h32l10 10v28h-42z" fill="#ffffff" stroke="#183c37" stroke-width="1.6"/>
+  <path d="M405 349v10h10" fill="none" stroke="#183c37" stroke-width="1.5"/>
+  <text x="393" y="376" text-anchor="middle" font-family="Consolas, 'Liberation Mono', monospace" font-size="22" font-weight="700" fill="#183c37">2</text>
+  <text x="505" y="376" text-anchor="middle" font-family="Consolas, 'Liberation Mono', monospace" font-size="23" font-weight="700" fill="#183c37">1</text>
+  <path d="M607 358v20 M617 358v20" fill="none" stroke="#9a390f" stroke-width="4"/>
+  <text x="637" y="375" text-anchor="start" font-family="Arial, 'Apple SD Gothic Neo', 'Noto Sans CJK KR', 'Malgun Gothic', sans-serif" font-size="21" font-weight="700" fill="#9a390f">보류</text>
+  <path d="M26 398H734" fill="none" stroke="#b7c6bd" stroke-width="1"/>
+  <text x="28" y="436" text-anchor="start" font-family="Consolas, 'Liberation Mono', monospace" font-size="18" font-weight="600" fill="#415954">05</text>
+  <text x="71" y="436" text-anchor="start" font-family="Arial, 'Apple SD Gothic Neo', 'Noto Sans CJK KR', 'Malgun Gothic', sans-serif" font-size="21" font-weight="500" fill="#183c37">다시 닫음</text>
+  <path d="M321 410h32l10 10v28h-42z" fill="#ffffff" stroke="#183c37" stroke-width="1.6"/>
+  <path d="M353 410v10h10" fill="none" stroke="#183c37" stroke-width="1.5"/>
+  <text x="341" y="437" text-anchor="middle" font-family="Consolas, 'Liberation Mono', monospace" font-size="22" font-weight="700" fill="#183c37">1</text>
+  <path d="M373 410h32l10 10v28h-42z" fill="#ffffff" stroke="#183c37" stroke-width="1.6"/>
+  <path d="M405 410v10h10" fill="none" stroke="#183c37" stroke-width="1.5"/>
+  <text x="393" y="437" text-anchor="middle" font-family="Consolas, 'Liberation Mono', monospace" font-size="22" font-weight="700" fill="#183c37">2</text>
+  <text x="505" y="437" text-anchor="middle" font-family="Consolas, 'Liberation Mono', monospace" font-size="23" font-weight="700" fill="#183c37">0</text>
+  <path d="M601 429l7 7 15-17" fill="none" stroke="#11614e" stroke-width="3.5"/>
+  <text x="637" y="436" text-anchor="start" font-family="Arial, 'Apple SD Gothic Neo', 'Noto Sans CJK KR', 'Malgun Gothic', sans-serif" font-size="21" font-weight="700" fill="#11614e">통과</text>
+  <path d="M26 459H734" fill="none" stroke="#183c37" stroke-width="2"/>
+  <text x="28" y="490" text-anchor="start" font-family="Arial, 'Apple SD Gothic Neo', 'Noto Sans CJK KR', 'Malgun Gothic', sans-serif" font-size="18" font-weight="500" fill="#415954">¹  A에 남은 앱 연결 수. B에서는 다섯 번 모두 0개였다.</text>
+  <text x="28" y="527" text-anchor="start" font-family="Arial, 'Apple SD Gothic Neo', 'Noto Sans CJK KR', 'Malgun Gothic', sans-serif" font-size="20" font-weight="700" fill="#183c37">4단계에서 바뀐 건 연결 하나뿐이다. 권한 검사는 다섯 번 모두 통과했다.</text>
+</svg>

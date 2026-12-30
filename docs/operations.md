@@ -60,7 +60,7 @@ monitoring account described above.
 
 ```sh
 bin/pgduet check --app-role orders_app --writer a --json
-bin/pgduet check --app-role orders_app --writer none --json
+bin/pgduet check --app-role orders_app --writer none --check-drain --json
 bin/pgduet check --app-role orders_app --writer b --prometheus
 ```
 
@@ -70,10 +70,11 @@ follow the grants with [`pgduet serve --app-role`](routing.md#one-application-wr
 
 1. Verify the initial grants and replication health. Stop writers and
    drain open transactions and pooled sessions. Isolate any other access.
-2. Revoke the application's write paths on A through your access management
-   process. Check `--writer none` and test that the real login cannot write
-   on either side. Wait for replication and run `verify --wait 60 --fk`.
-   Compare application acknowledgements against both copies.
+2. Revoke the app's write access on A. Test write refusals on both nodes
+   with the actual app login, then close those test connections. `--writer none`
+   checks grants. [Add `--check-drain`](drain.md) to check for remaining
+   sessions and prepared transactions. Wait for replication, run
+   `verify --wait 60 --fk` and reconcile acknowledged orders with both copies.
 3. Grant the minimum required rights on B after operator review. Check
    `--writer b`, test a rollback-only write as the application on both sides
    and reopen only the B route. Recheck after migrations and role changes.
@@ -97,6 +98,11 @@ sets produce `managed_tables_mismatch`. Keep role names out of metric labels.
 
 This is a point-in-time catalog audit. The two reads are independent.
 It cannot prove network isolation or that every real write will succeed.
+`--check-drain` requires `--writer none` on the pair. In this database,
+`a_app_sessions` flags a connection under that login, `a_prepared_transactions`
+flags prepared work by any user, and `a_drain_check` can indicate an incomplete
+query. B uses the `b_` prefix. See [examples and limits](drain.md).
+
 Review executable functions (including SECURITY DEFINER), writable views,
 policies, sequence access, database CONNECT and login rules, replication
 users, other databases, non-managed tables and in-flight transactions
@@ -111,7 +117,7 @@ independent deployment record. A table missing from **both** registries
 cannot be detected by comparing those registries alone.
 
 ```sh
-bin/pgduet check --app-role orders_app --writer none --json
+bin/pgduet check --app-role orders_app --writer none --check-drain --json
 bin/pgduet wait --timeout 60
 bin/pgduet verify --require-table public.orders --require-table public.customers --fk
 ```
@@ -253,8 +259,11 @@ need them.
    counts. It skips migration SQL and trigger generation. It cannot establish
    that every DDL permission, data value and lock will permit the upgrade.
 
+   If the installed CLI predates `--check-drain`, inspect [sessions and
+   prepared work](drain.md) on both nodes before proceeding.
+
    ```sh
-   bin/pgduet check --app-role orders_app --writer none --json
+   bin/pgduet check --app-role orders_app --writer none --check-drain --json
    bin/pgduet verify --wait 60 --fk
    bin/pgduet upgrade --dry-run
    ```

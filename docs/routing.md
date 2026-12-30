@@ -278,11 +278,15 @@ outside this test.
 
 ### Move the clients on purpose
 
-To move from A to B, pause new requests and send `duet hold` to the proxy.
-Stop the old proxy and clear any sessions. Compare both copies, grants and
-order IDs. Revoke write access on A before granting it on B. Select B in
-the generator and start a single proxy. Check the new destination and both
-sets of responses before asking for fresh approval.
+Pause new requests and send `duet hold` to the proxy. Stop the old proxy,
+block direct connections and drain the pools. Revoke writes on A.
+[Check for old sessions and prepared work](drain.md) on both nodes. An order
+entered before the revoke can still commit. Reconcile the copies with
+acknowledged order IDs while the route stays closed.
+
+Only after operator review, grant writes on B and [check both sets of grants](operations.md#one-application-writer).
+Select B in the generator and start a single proxy. Check the destination and
+both probe responses before asking for fresh approval.
 
 ### Rebuild a node
 
