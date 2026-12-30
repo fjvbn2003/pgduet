@@ -1,13 +1,13 @@
 # pgduet
 
-[English](README.md) · [빠른 시작](#빠른-시작) · [모니터링과 복구](docs/operations.ko.md) · [로드 밸런서](docs/routing.ko.md) · [Wiki](https://github.com/fjvbn2003/pgduet/wiki) · [기여 안내](CONTRIBUTING.ko.md) · [보안 제보](SECURITY.md) · [![CI](https://github.com/fjvbn2003/pgduet/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/fjvbn2003/pgduet/actions/workflows/ci.yml)
+[English](README.md) · [그림으로 보기](#커밋-직후의-조회-경로) · [빠른 시작](#빠른-시작) · [모니터링과 복구](docs/operations.ko.md) · [로드 밸런서](docs/routing.ko.md) · [Wiki](https://github.com/fjvbn2003/pgduet/wiki) · [기여 안내](CONTRIBUTING.ko.md) · [보안 제보](SECURITY.md) · [![CI](https://github.com/fjvbn2003/pgduet/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/fjvbn2003/pgduet/actions/workflows/ci.yml)
 
 **PostgreSQL 두 곳을 양방향으로 복제하고 연결이 돌아오면 행 단위로 충돌을 처리합니다.**
 연결이 끊긴 동안에도 양쪽에서 쓸 수 있습니다. PostgreSQL 16 이상에서 Bash와 SQL로 동작합니다.
 
 [A에 `v2`를 커밋했는데 B에서 `v1`이 읽힌 이유](https://fjvbn2003.github.io/duet-lab/cases/ko/pgduet.html). 기본 구성에서는 양쪽 변경이 같은 행에서 충돌하면 하나만 남습니다. 한 곳에서만 쓴다면 요청을 보내기 전에 [양쪽 앱 권한](docs/operations.ko.md#애플리케이션-쓰기-노드-한-곳만-허용)을 확인하세요. [설치 없이 재생](https://fjvbn2003.github.io/duet-lab/?engine=postgres&lang=ko).
 
-## B는 언제 A보다 뒤처졌나요?
+## 복제가 끊긴 동안 같은 행 읽기
 
 `main`에서 **Code → Download ZIP**을 선택하고 압축을 푼 `pgduet-main` 폴더에서 실행하세요. Git으로 받았다면 저장소 최상위 폴더를 사용하세요.
 
@@ -26,7 +26,15 @@ pgduet  기록 재생
 재연결  A=v2  B=v2  검사 통과
 ```
 
-B에서 변경 전 값이 읽혔습니다. 쓰기 경로를 바꾸기 전에 영향을 받은 행을 대조하고 애플리케이션이 어느 쪽에 쓸 수 있는지 확인하세요. 마지막 줄에서 일치를 확인한 범위는 표본 한 건입니다.
+A에서 `v2`를 커밋한 직후에도 B의 같은 행은 `v1`이었습니다. 연결이 돌아온 뒤 확인한 건 이 행 하나입니다. 쓰기 경로를 바꾸려면 다른 변경분까지 대조하고 앱이 어느 쪽에 쓸 수 있는지 확인하세요.
+
+### 커밋 직후의 조회 경로
+
+[![복제 연결이 끊겨 A에서는 v2, B에서는 v1이 읽힙니다.](docs/recovery.ko.svg)](https://fjvbn2003.github.io/duet-lab/flow.html?tool=pgduet&lang=ko&step=1)
+
+이 실험에서 앱은 A에만 씁니다. 같은 세션에서 방금 쓴 값을 읽으려면 조회도 A로 보내세요. 기본 구성처럼 B에서도 쓸 수 있고 양쪽에서 같은 행을 고쳤다면 `pgduet.conflict_log`와 실제 행을 함께 확인하세요.
+
+[직접 조작하기](https://fjvbn2003.github.io/duet-lab/flow.html?tool=pgduet&lang=ko&step=1) · [짧은 GIF 보기](https://fjvbn2003.github.io/duet-lab/animations/pgduet.ko.gif) · [복구 전 확인 순서](https://github.com/fjvbn2003/duet-lab/wiki/Recovery-decisions-KO)
 
 ## 배포 전 확인 사항
 

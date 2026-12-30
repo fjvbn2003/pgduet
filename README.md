@@ -1,6 +1,6 @@
 # pgduet
 
-[한국어](README.ko.md) · [Quick start](#quick-start) · [Monitoring and recovery](docs/operations.md) · [Load balancers](docs/routing.md) · [Wiki](https://github.com/fjvbn2003/pgduet/wiki) · [Contribute](CONTRIBUTING.md) · [Security](SECURITY.md) · [![CI](https://github.com/fjvbn2003/pgduet/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/fjvbn2003/pgduet/actions/workflows/ci.yml)
+[한국어](README.ko.md) · [Illustrated drill](#reads-after-a-commit) · [Quick start](#quick-start) · [Monitoring and recovery](docs/operations.md) · [Load balancers](docs/routing.md) · [Wiki](https://github.com/fjvbn2003/pgduet/wiki) · [Contribute](CONTRIBUTING.md) · [Security](SECURITY.md) · [![CI](https://github.com/fjvbn2003/pgduet/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/fjvbn2003/pgduet/actions/workflows/ci.yml)
 
 **Compare two PostgreSQL sites and resolve row conflicts after an outage.**
 pgduet sets up bidirectional logical replication. Both sites can accept writes
@@ -8,7 +8,7 @@ while disconnected. It runs on PostgreSQL 16+ with Bash and SQL.
 
 [A committed `v2` while B still returned `v1`](https://fjvbn2003.github.io/duet-lab/cases/pgduet.html). Default writers can overwrite each other’s work on the same row. For one application writer, [check both roles](docs/operations.md#one-application-writer) before routing writes. [Replay the outage](https://fjvbn2003.github.io/duet-lab/?engine=postgres).
 
-## When did B fall behind A?
+## Read one row across a partition
 
 On `main`, choose **Code → Download ZIP**. Open the extracted `pgduet-main` directory or the root of your clone.
 
@@ -27,7 +27,15 @@ partitioned  A=v2  B=v1  b_unavailable
 reconnected  A=v2  B=v2  check passed
 ```
 
-B returned the previous row. Before routing writes, compare the affected rows and confirm which site the application can write to. The last line confirms that one sample matched.
+B returned `v1` after A committed `v2`. The last line covers one row. Before routing writes, compare all affected rows and check where the app can still write.
+
+### Reads after a commit
+
+[![A reads v2 while B still returns v1 during the replication cut.](docs/recovery.svg)](https://fjvbn2003.github.io/duet-lab/flow.html?tool=pgduet&lang=en&step=1)
+
+Here the app writes only to A. Route the next read to A if the session needs its own write immediately. The default pair also accepts writes on B. If both sites edited the same row, check the row and `pgduet.conflict_log` together.
+
+[Interactive walkthrough](https://fjvbn2003.github.io/duet-lab/flow.html?tool=pgduet&lang=en&step=1) · [Watch the GIF](https://fjvbn2003.github.io/duet-lab/animations/pgduet.gif) · [Recovery checklist](https://github.com/fjvbn2003/duet-lab/wiki/Recovery-decisions)
 
 ## Before you deploy
 
