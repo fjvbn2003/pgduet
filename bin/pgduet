@@ -58,6 +58,11 @@ Commands
   verify      compare columns, primary keys and content hashes of every managed table
                 --wait S           first wait up to S seconds for replication to catch up
                 --require-table T  require schema.table in the comparison, repeatable
+                --all-managed      exit 2 if a user table is not managed. Without it verify
+                                   names up to 20 such tables and its exit status stays
+                --allow-unmanaged T
+                                   schema.table is left out on purpose: do not report it,
+                                   repeatable. Give the name as verify prints it
                 --diff             list differing keys of mismatching tables (max 20 each)
                 --fk               also count foreign-key orphans on both nodes
   wait        wait until each node has applied everything the other has written
@@ -349,6 +354,28 @@ SELECT $what FROM (
   WHERE c.relkind IN ('r', 'p') AND c.relpersistence = 'p' AND NOT c.relispartition
     AND n.nspname NOT IN ('pg_catalog', 'information_schema', 'pgduet') AND n.nspname NOT LIKE 'pg\\_%'
   ORDER BY 1) x;
+EOF
+}
+
+# User tables that pgduet does not manage, as a WITH clause for the query that
+# follows it. Kept here, not in sql/pgduet.sql, so that an installed pair needs no
+# upgrade and the monitoring role no new grant. A partitioned table counts once.
+# Left out: temporary and unlogged tables, which no publication can send, and the
+# tables of an extension, which creates and fills them on each node itself.
+# A line break in a name must not start a new line of output. Names are printed in
+# the encoding of the database: one that PGCLIENTENCODING cannot hold is no error.
+unmanaged_sql() {
+    cat <<'EOF'
+SET search_path = pg_catalog;
+SELECT set_config('client_encoding', current_setting('server_encoding'), false) AS pgduet_encoding \gset
+WITH unmanaged AS (
+  SELECT regexp_replace(format('%I.%I', n.nspname, c.relname), '[[:cntrl:]]', '?', 'g') COLLATE "C" AS qname
+  FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+  WHERE c.relkind IN ('r', 'p') AND c.relpersistence = 'p' AND NOT c.relispartition
+    AND n.nspname NOT IN ('pg_catalog', 'information_schema', 'pgduet') AND n.nspname NOT LIKE 'pg\_%'
+    AND NOT EXISTS (SELECT FROM pgduet.managed m WHERE m.rel::oid = c.oid)
+    AND NOT EXISTS (SELECT FROM pg_depend d WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid
+                    AND d.refclassid = 'pg_extension'::regclass AND d.deptype = 'e'))
 EOF
 }
 
@@ -757,6 +784,22 @@ SELECT '  WARNING     ' || w FROM s, LATERAL jsonb_array_elements_text(j->'warni
 EOF
 }
 
+status_unmanaged_sql() {
+    unmanaged_sql
+    cat <<'EOF'
+SELECT format('  unmanaged   %s table(s) are NOT replicated: %s%s', max(total), string_agg(qname, ', ' ORDER BY qname),
+              CASE WHEN max(total) > 10 THEN format(' and %s more (status --json has every name)', max(total) - 10) END)
+FROM (SELECT qname, count(*) OVER () AS total FROM unmanaged ORDER BY qname LIMIT 10) u
+HAVING count(*) > 0;
+EOF
+}
+
+status_json_sql() {
+    unmanaged_sql
+    echo "SELECT pgduet.status() || jsonb_build_object('unmanaged_tables',
+              (SELECT coalesce(jsonb_agg(qname ORDER BY qname), '[]'::jsonb) FROM unmanaged));"
+}
+
 # A scrape reads only catalogs and the one-row identity. In particular, do not
 # count the (possibly very large) conflict log or send a heartbeat here.
 check_node() {
@@ -810,6 +853,14 @@ LEFT JOIN pg_replication_slots sl ON sl.datoid = d.oid AND sl.slot_name = 'pgdue
 WHERE d.datname = current_database();
 COMMIT;
 SQL
+}
+
+# For people only: the JSON and Prometheus reports have a fixed set of fields.
+count_unmanaged() {
+    local n=''
+    n="$({ echo "SET statement_timeout TO :'timeout';"; unmanaged_sql; echo "SELECT count(*) FROM unmanaged;"; } |
+        PGCONNECT_TIMEOUT="$timeout" q "$1" -w -v timeout="${timeout}s" 2>/dev/null)" || n=''
+    if valid_uint "$n"; then printf '%s' "$n"; else printf unknown; fi
 }
 
 gauge() {
@@ -1067,7 +1118,14 @@ cmd_check() {
             fi ;;
         text)
             if [ "$healthy" = true ]; then echo HEALTHY; else echo "DEGRADED$reasons"; fi
-            if [ "$complete" = true ]; then echo "lag_bytes=$max retained_wal_bytes=$held"; fi ;;
+            if [ "$complete" = true ]; then echo "lag_bytes=$max retained_wal_bytes=$held"; fi
+            local left="" count
+            for node in a b; do
+                [ "${!node}" = true ] || continue
+                count="$(count_unmanaged "$node")"
+                [ "$count" = 0 ] || left="$left $node=$count"
+            done
+            [ -z "$left" ] || echo "tables not replicated:$left (names: pgduet status)" ;;
     esac
     return "$rc"
 }
@@ -1096,12 +1154,14 @@ cmd_status() {
     fi
     if [ "$json" = 1 ]; then
         local ja jb
-        ja="$(echo "SELECT pgduet.status();" | q a)"
-        jb="$(echo "SELECT pgduet.status();" | q b)"
+        ja="$(status_json_sql | q a)"
+        jb="$(status_json_sql | q b)"
         printf '{"a":%s,"b":%s}\n' "$ja" "$jb"
     else
-        status_text_sql | q a
-        status_text_sql | q b
+        local n
+        for n in a b; do
+            { status_text_sql; status_unmanaged_sql; } | q "$n"
+        done
     fi
 }
 
@@ -1237,8 +1297,28 @@ join_snapshots() {
         }'
 }
 
+# One line "nodes<TAB>name" for each table that is not managed: AB, A or B. $1 is
+# the output of join_snapshots: a table that only one node manages has its own
+# line in the report and is left out here. Two names that differ only in a
+# control character print the same and count once.
+unmanaged_pairs() {
+    {
+        printf '%s\n' "$1"
+        local n
+        for n in a b; do
+            { unmanaged_sql; echo "SELECT :'side' || E'\t' || qname FROM unmanaged ORDER BY qname;"; } |
+                q "$n" -v side="$(printf '%s' "$n" | tr ab AB)" || return 1
+        done
+    } | LC_ALL=C awk -F'\t' '
+        NF == 1 { sub(/[|].*/, ""); managed[$0]; next }
+        $2 in managed { next }
+        !($2 in on) { names[++count]=$2 }
+        !index(on[$2], $1) { on[$2]=on[$2] $1 }
+        END { for (i=1; i<=count; i++) print on[names[i]] "\t" names[i] }'
+}
+
 cmd_verify() {
-    local wait_s="" diff=0 fk=0 required="" expected
+    local wait_s="" diff=0 fk=0 required="" expected all_managed=0 allowed="" unmanaged on label=NOTE named=0
     while [ $# -gt 0 ]; do
         case "$1" in
             --wait)
@@ -1247,6 +1327,11 @@ cmd_verify() {
             --require-table)
                 valid_table "${2:-}" && [[ $2 == *.* ]] || die "verify: --require-table needs schema.table"
                 required="$required $2"; shift 2 ;;
+            --all-managed) all_managed=1; shift ;;
+            --allow-unmanaged)
+                # any name that verify can print, so quoted ones too; compared as text
+                [[ ${2:-} == ?*.?* && $2 != *$'\n'* ]] || die "verify: --allow-unmanaged needs schema.table"
+                allowed="$allowed$2"$'\n'; shift 2 ;;
             --diff) diff=1; shift ;;
             --fk) fk=1; shift ;;
             *) die "verify: unknown option $1" ;;
@@ -1260,6 +1345,7 @@ cmd_verify() {
     right="$(verify_snapshot b)" || die "verify: cannot read all managed tables on B"
     [ -n "$left" ] && [ -n "$right" ] || die "verify: no rows in the managed inventory"
     pairs="$(join_snapshots "$left" "$right")" || die "verify: invalid managed inventory"
+    unmanaged="$(unmanaged_pairs "$pairs")" || die "verify: cannot list the tables that are not managed"
     # This is a minimum coverage list, never a filter. Names are single
     # words validated above. Matches must include the field boundary.
     for expected in $required; do
@@ -1285,6 +1371,22 @@ cmd_verify() {
             if [ "$diff" = 1 ]; then diff_keys "$t"; fi
         fi
     done <<< "$pairs"
+    if [ "$all_managed" = 1 ]; then label=FAIL; fi
+    while IFS=$'\t' read -r on t; do
+        [ -n "$t" ] || continue
+        case $'\n'"$allowed" in *$'\n'"$t"$'\n'*) continue ;; esac
+        case "$on" in AB) on="on both nodes" ;; *) on="exists on $on only" ;; esac
+        named=$((named + 1))
+        if [ "$all_managed" = 0 ] && [ "$named" -gt 20 ]; then continue; fi
+        printf '%s   %s  not managed (%s): not replicated, not compared\n' "$label" "$t" "$on"
+    done <<< "$unmanaged"
+    if [ "$all_managed" = 0 ] && [ "$named" -gt 20 ]; then
+        printf 'NOTE   and %s more (--all-managed prints every name)\n' "$((named - 20))"
+    fi
+    if [ "$named" -gt 0 ]; then
+        info "to replicate such a table, make its rows the same on both nodes and run 'pgduet add-table'. For one left out on purpose pass --allow-unmanaged"
+        [ "$all_managed" = 0 ] || rc=2
+    fi
     if [ "$fk" = 1 ]; then
         local n o
         for n in a b; do

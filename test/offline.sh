@@ -24,6 +24,8 @@ reject "schema.table" verify --require-table acct
 reject "schema.table" verify --require-table 'public.acct;'
 reject "schema.table" verify --require-table ''
 reject "--wait must be" verify --wait ''
+reject "--allow-unmanaged needs" verify --allow-unmanaged acct
+reject "--allow-unmanaged needs" verify --allow-unmanaged $'public.acct\npublic.orders'
 unset PGDUET_A_DSN PGDUET_B_DSN
 reject "--check-drain needs" check --check-drain
 reject "--check-drain needs" check --check-drain --writer none

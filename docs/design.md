@@ -143,7 +143,8 @@ registers new tables that have a primary key. If B fails, the CLI exits with
 status 3 and says that the schemas now differ (t11). If the SQL worked on both
 nodes and the triggers could not be regenerated, it exits with status 1 and says
 so. A managed table that the SQL dropped is removed from `pgduet.managed` along
-with its generated functions (7.16). Between the two steps,
+with its generated functions (7.16). A table created without `pgduet ddl` is not
+replicated; `status` and `verify` name it (7.17). Between the two steps,
 changes to an altered table cannot be applied on the node that does not have the
 new column yet; its apply worker retries until the DDL arrives.
 
@@ -174,6 +175,7 @@ option copies nothing, so it refuses a table that has rows on one node only.
 | 7.14 | review, t05(i) | Tombstone keys of type `bytea`, `interval` or a domain over `timestamptz` were written in the format of the client session (`bytea_output`, `IntervalStyle`, `TimeZone`). The apply worker looked for another text, found no tombstone and let an old delete remove the row that was inserted after it, on one node only and without a log entry. | The generated functions pin the output settings that `verify` uses. The keys of a session with default settings and `TimeZone` UTC do not change; a tombstone written earlier in another form no longer matches, hence the upgrade with both nodes caught up. **Cost:** five more settings to enter and leave per trigger call. 50,000 rows in one statement, 7 paired runs, `postgres:16` in Docker on a laptop busy with other work, medians without and with them: UPDATE 277 and 343 ms, DELETE 541 and 623 ms, INSERT (two triggers) 1247 and 1501 ms. That is 1.3 to 1.6 µs per row for UPDATE and DELETE and about 5 µs for INSERT; the INSERT figures are rough, four of the 14 runs stalled for 4 to 23 s with and without the settings. |
 | 7.15 | review, t04b(d) | The rebuilt copy of a large array (7.4) goes through its text form. For an enum or another type outside `pg_catalog` the generated cast named the type without its schema and the UPDATE failed; a session with `extra_float_digits = 0` rounded float arrays, and `DateStyle = 'SQL, YMD'` made the cast of a date array fail. | `refresh_table` runs with the same `search_path` as the code it generates, so the type is named with its schema; the settings of 7.14 make the text form exact |
 | 7.16 | review, t11 | `DROP TABLE` of a managed table left its OID in `pgduet.managed`. Regeneration, `upgrade`, `verify` and `teardown` then failed for the whole pair. | `pgduet.forget_dropped()` removes such rows and the generated functions; `init`, `ddl`, `upgrade` and `teardown` call it first. Only the OID is known by then, so a table created again under the same name cannot be recognised: `ddl` and `upgrade` list the unmanaged tables instead |
+| 7.17 | review, t00_unmanaged | A table that a migration tool created with its own connection was not managed. Both nodes took writes to it, and `check`, `status` and `verify` reported success without its name. | The CLI compares the catalogs with `pgduet.managed`. `status` and `verify` name the tables, and `verify --all-managed` exits 2. The default exit statuses stay, because tables can be left out on purpose. The query is part of the CLI and not of `sql/pgduet.sql`, so an installed pair needs no upgrade |
 
 ## 8. Alternatives considered and dropped
 

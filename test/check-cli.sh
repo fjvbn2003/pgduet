@@ -12,6 +12,19 @@ printf '%s\n' "$sql" >> "$STUB_DIR/sql"
 case "$sql" in *"SELECT pgduet.refresh_table("*) [ "${STUB_REFRESH:-ok}" = ok ] || exit 3 ;; esac
 case "$sql" in
     *"WITH expected(pubname, rel)"*) echo '1|1|1|1|1|0|0' ;;
+    *"WITH unmanaged AS ("*)
+        if [ "$1" = host=b ] && [ "${STUB_UNMANAGED:-}" = error ]; then exit 3; fi
+        case "$sql" in *"SELECT count(*) FROM unmanaged"*) echo "${STUB_COUNT:-0}"; exit 0 ;; esac
+        case "${STUB_UNMANAGED:-}" in
+            '') ;;
+            many) for i in 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31; do printf 'A\tpublic.m%s\n' "$i"; done ;;
+            *) if [ "$1" = host=a ]; then printf 'A\tpublic.a|b\nA\tpublic.half\nA\tpublic.payments\n'
+               else printf 'B\tpublic.Late\nB\tpublic.payments\n'; fi ;;
+        esac ;;
+    *"ISOLATION LEVEL REPEATABLE READ"*)
+        shape=1111111111111111111111111111111111111111111111111111111111111111
+        echo "public.acct|$shape|1|7"
+        if [ "$1" = host=b ] && [ -n "${STUB_UNMANAGED:-}" ]; then echo "public.half|$shape|0|0"; fi ;;
     *"WITH login AS ("*)
         row='1|0|0|0|11111111111111111111111111111111'
         case " $* " in
@@ -165,6 +178,37 @@ for reply in missing short extra unknown junk error both; do
     reason=b_drain_check
     if [ "$reply" = both ]; then reason="b_app_sessions b_prepared_transactions"; fi
     same "$out" "DEGRADED $reason"$'\nlag_bytes=0 retained_wal_bytes=0' "drain reason for $reply"
+done
+
+# Tables that pgduet does not manage. A name can hold the separator of the inventory.
+report() { rc=0; out=$(bin/pgduet --config /dev/null "$@" 2>/dev/null) || rc=$?; }
+row='not replicated, not compared'
+report verify
+same "$rc $out" '0 OK     public.acct  1 rows, hash 7' "every table is managed"
+export STUB_UNMANAGED=some
+report verify
+same "$rc" 2 "public.half is managed on B only"
+same "$(grep '^NOTE' <<< "$out")" "NOTE   public.a|b  not managed (exists on A only): $row
+NOTE   public.payments  not managed (on both nodes): $row
+NOTE   public.Late  not managed (exists on B only): $row" "every other table that is not managed is named once"
+same "$(grep -c 'public.half' <<< "$out")" 1 "public.half has its DIFF line only"
+export STUB_UNMANAGED=many
+report verify
+same "$rc $(grep -c '^NOTE' <<< "$out") $(tail -1 <<< "$out")" '2 21 NOTE   and 2 more (--all-managed prints every name)' "a long list is cut"
+report verify --all-managed --allow-unmanaged public.m10
+same "$rc $(grep -c '^FAIL' <<< "$out")" '2 21' "but complete with --all-managed"
+export STUB_UNMANAGED=error
+report verify
+same "$rc $out" '1 ' "a list that cannot be read is an error, not an empty list"
+report check
+same "$rc $out" $'0 HEALTHY\nlag_bytes=0 retained_wal_bytes=0\ntables not replicated: b=unknown (names: pgduet status)' "check says so and stays healthy"
+unset STUB_UNMANAGED
+export STUB_COUNT=3
+report check
+same "$rc $out" $'0 HEALTHY\nlag_bytes=0 retained_wal_bytes=0\ntables not replicated: a=3 b=3 (names: pgduet status)' "check counts them"
+for format in --json --prometheus; do
+    report check "$format"
+    case "$out" in *replicated:*) bad "check $format must keep its fields" ;; esac
 done
 
 echo "offline psql hand-over checks passed"

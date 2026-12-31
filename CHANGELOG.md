@@ -22,6 +22,21 @@
 - The quick start uses `init --tables ... --copy-schema`. Without that option
   `init` refuses an empty node B.
 
+### Tables that are not managed
+
+- `status` and `verify` name the tables that pgduet does not replicate. A table
+  created by a migration tool with its own connection used to go unmentioned:
+  `check` said `HEALTHY`, `verify` said `OK`, and the rows of that table stayed
+  on the node that wrote them. See
+  [tables that are not managed](docs/operations.md#tables-that-are-not-managed).
+- `verify --all-managed` exits 2 if there is such a table. `--allow-unmanaged`
+  accepts one that is left out on purpose. Without these options all exit
+  statuses stay as they were.
+- `check` prints one more line in its text output when there is such a table.
+  `check --json` and `check --prometheus` have the same fields as before.
+  `status --json` has a new list `unmanaged_tables` for each node.
+- This needs no `pgduet upgrade` on an installed pair.
+
 ### Checking a busy writer
 
 - The [monitoring example](docs/routing.md#the-account-it-uses) leaves

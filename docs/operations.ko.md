@@ -108,7 +108,7 @@ JSON의 `reasons`와 Prometheus의 장애 레이블에는 `a_` 또는 `b_` 뒤�
 
 두 노드에서 애플리케이션 쓰기와 DDL을 멈추고 진행 중인 트랜잭션을 정리합니다.
 필수 테이블 이름은 배포 명세처럼 두 DB와 독립적인 기록에서 가져옵니다.
-양쪽 관리 목록에서 모두 빠진 이름은 목록끼리 비교해도 찾을 수 없습니다.
+`--require-table`은 양쪽 관리 목록에서 모두 빠진 테이블을 찾아냅니다. 테이블 자체가 없어도 알 수 있습니다.
 
 ```sh
 bin/pgduet check --app-role orders_app --writer none --check-drain --json
@@ -135,6 +135,43 @@ bin/pgduet verify --require-table public.orders --require-table public.customers
 기본 키 순서, 행 수와 집계 해시를 비교합니다. `--diff`와 `--fk`는 추가로 조회합니다.
 두 스냅샷은 시점이 다르고 해시 충돌도 가능합니다. 전체 DDL, 제약 조건, 승인한
 쓰기 내역은 별도로 대조하세요. [재현 시험](../test/results/verify-scope.md#한국어)
+
+## 관리하지 않는 테이블
+
+`pgduet ddl`을 거치지 않고 만든 테이블은 양쪽에 있고 양쪽에서 쓰기를 받지만, 행은
+상대 노드로 가지 않습니다. 마이그레이션 도구가 PostgreSQL에 직접 접속할 때 생깁니다.
+
+| 명령 | 출력 | 종료 코드 |
+| --- | --- | --- |
+| `status` | `unmanaged   1 table(s) are NOT replicated: public.payments`. 노드마다 이름을 10개까지 표시합니다. `status --json`의 `unmanaged_tables`에는 모든 이름이 있습니다. | 그대로 |
+| `verify` | `NOTE   public.payments  not managed (on both nodes): not replicated, not compared`. 20줄까지 표시합니다. | 그대로 |
+| `verify --all-managed` | 같은 줄을 `FAIL`로, 해당하는 테이블 전부 표시합니다. | 2 |
+| `check` | `tables not replicated: a=1 b=1`. 이름은 표시하지 않습니다. `check --json`과 `--prometheus`에는 나오지 않습니다. | 그대로 |
+
+복제하려면 그 테이블의 쓰기를 멈추고 두 노드의 행을 같게 맞춘 뒤 등록합니다.
+`add-table`은 행을 복사하지 않습니다.
+
+```sh
+bin/pgduet add-table public.payments
+bin/pgduet verify --wait 60 --require-table public.payments
+```
+
+마이그레이션 도구가 노드마다 따로 쓰는 버전 테이블처럼 일부러 복제하지 않는 테이블도 있습니다.
+`--all-managed`를 쓸 때는 이런 테이블의 이름을 적습니다.
+
+```sh
+bin/pgduet verify --all-managed --allow-unmanaged public.schema_migrations
+```
+
+`--allow-unmanaged`에는 `verify`가 출력한 이름을 그대로 적습니다. 관리 중인 테이블의 이름을
+적어도 비교에서 빠지지 않습니다.
+
+파티션 테이블은 파티션을 빼고 한 번만 표시합니다. pgduet은 파티션 테이블을 관리할 수 없습니다.
+임시 테이블과 UNLOGGED 테이블, 외부 테이블, 확장이 소유한 테이블은 표시하지 않습니다.
+앞의 세 가지는 PostgreSQL이 복제하지 못합니다. 확장의 테이블은 확장이 노드마다 직접 만듭니다.
+그 안에 업무 자료를 저장한다면 따로 비교하세요.
+
+목록은 카탈로그와 `pgduet.managed`에서 읽습니다. 이미 설치한 환경에서도 `pgduet upgrade` 없이 나옵니다.
 
 ## 주기적으로 수집하기
 
@@ -241,7 +278,7 @@ WHERE subdbid = (SELECT oid FROM pg_catalog.pg_database
 양쪽이 따라잡았는지는 `bin/pgduet wait`로 확인합니다.
 
 같은 이름으로 테이블을 다시 만들었다면 새 테이블은 복제되지 않으며, `check`는 이 테이블을
-모르므로 정상으로 나옵니다. 그래서 `upgrade`는 관리하지 않는 테이블의 목록을 보여 줍니다.
+모르므로 정상으로 나옵니다. 그래서 `upgrade`와 `status`는 [관리하지 않는 테이블](#관리하지-않는-테이블)의 목록을 보여 줍니다.
 복제할 테이블은 양쪽의 행을 똑같이 맞춘 뒤 `bin/pgduet add-table`로 추가하세요.
 
 한 노드의 서버 로그에 `logical replication target relation "public.old_events" does not exist`가

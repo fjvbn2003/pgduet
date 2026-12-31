@@ -113,8 +113,8 @@ this check cannot authorize writes on the other one.
 
 Pause application writes and schema changes on both nodes. Drain open
 transactions and check replication. Choose required names from an
-independent deployment record. A table missing from **both** registries
-cannot be detected by comparing those registries alone.
+independent deployment record. `--require-table` finds a table that is missing
+from the managed list of **both** nodes, even if it does not exist at all.
 
 ```sh
 bin/pgduet check --app-role orders_app --writer none --check-drain --json
@@ -146,6 +146,46 @@ order, then row counts and aggregate hashes. `--diff` and `--fk` take
 additional reads. The snapshots do not share a timestamp. Hash collisions
 are possible. Compare full DDL, constraints and acknowledged writes separately.
 See [tested failure cases](../test/results/verify-scope.md).
+
+## Tables that are not managed
+
+A table that was created outside `pgduet ddl` exists on both nodes and takes
+writes on both, but no row crosses. This happens when a migration tool connects
+to PostgreSQL directly.
+
+| Command | Output | Exit status |
+| --- | --- | --- |
+| `status` | `unmanaged   1 table(s) are NOT replicated: public.payments`, up to 10 names per node. `status --json` has every name in `unmanaged_tables`. | unchanged |
+| `verify` | `NOTE   public.payments  not managed (on both nodes): not replicated, not compared`, up to 20 lines | unchanged |
+| `verify --all-managed` | the same line with `FAIL`, for every such table | 2 |
+| `check` | `tables not replicated: a=1 b=1`, without names. `check --json` and `--prometheus` do not report it. | unchanged |
+
+To replicate the table, stop writing to it, make its rows the same on both nodes
+and register it. `add-table` copies no rows.
+
+```sh
+bin/pgduet add-table public.payments
+bin/pgduet verify --wait 60 --require-table public.payments
+```
+
+Some tables stay on one node on purpose, such as the version table of a
+migration tool that runs on each node. Name them when you use the strict form:
+
+```sh
+bin/pgduet verify --all-managed --allow-unmanaged public.schema_migrations
+```
+
+`--allow-unmanaged` takes the name as `verify` prints it. It never removes a
+managed table from the comparison.
+
+A partitioned table is named once, without its partitions. pgduet cannot manage
+it. Not reported are temporary and unlogged tables, foreign tables and the tables
+of an extension. PostgreSQL cannot replicate the first three. An extension
+creates its own tables on each node, and if you store rows in one, compare them
+yourself.
+
+The list comes from the catalogs and from `pgduet.managed`, so an installed pair
+needs no `pgduet upgrade` for it.
 
 ## Collect from a scheduler
 
@@ -254,7 +294,7 @@ use `bin/pgduet wait` to confirm that both nodes have caught up.
 
 If the table was also created again under the same name, that new table is not
 replicated, and `check` is healthy without it. `upgrade` therefore lists the
-tables that are not managed. Make the rows the same on both nodes, then run
+[tables that are not managed](#tables-that-are-not-managed), and so does `status`. Make the rows the same on both nodes, then run
 `bin/pgduet add-table` for the ones you want replicated.
 
 If the server log of one node repeats `logical replication target relation

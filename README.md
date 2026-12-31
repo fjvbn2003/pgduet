@@ -129,6 +129,12 @@ checks each name and leaves the other managed tables in scope. Read the
 [comparison rules](docs/operations.md#verify-the-expected-tables) and
 [reproduction tests](test/results/verify-scope.md).
 
+pgduet replicates only the tables it manages. If a migration tool creates a
+table with its own connection, the table exists on both nodes but its rows stay
+where they are written. `status` and `verify` name such tables. Run migrations
+through `pgduet ddl`, or take the table over with `pgduet add-table`
+([tables that are not managed](docs/operations.md#tables-that-are-not-managed)).
+
 ## Monitor an existing pair
 
 Use `check` for periodic, read-only monitoring of WAL lag, slot health and subscription workers.
@@ -152,6 +158,8 @@ bin/pgduet check --app-role orders_app --writer none --check-drain --json
 ```
 
 A healthy check exits 0. A degraded check exits 1. The threshold above is an example.
+A table that is not managed does not make `check` fail. Schedule
+`verify --all-managed` if that has to raise an alarm.
 Use `purge --dry-run` to preview retention counts. Keep tombstones longer than the longest plausible outage and catch-up combined.
 
 Before updating an installed pair, review the [preflight and partial
@@ -470,7 +478,7 @@ reason. CI runs the suite on every supported version and on four mixed pairs
 
 | Test | Scenario |
 |---|---|
-| t00 | init: precheck, refusal of keyless tables, schema and data copy, sequence split, application grants, partial upgrade handling, and the check whether one node takes writes |
+| t00 | init: precheck, refusal of keyless tables, schema and data copy, sequence split, application grants, partial upgrade handling, tables that are not managed, and the check whether one node takes writes |
 | t01 | different rows on each node; no loop (tuple counters and WAL stay still when idle) |
 | t02 | same row updated on both nodes while apart |
 | t03 | same key inserted on both nodes while apart; apply worker never fails |
