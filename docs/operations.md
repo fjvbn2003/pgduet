@@ -174,7 +174,55 @@ bin/pgduet verify --diff --fk
 bin/pgduet purge --dry-run --tombstones '30 days' --conflicts '90 days'
 ```
 
-Schedule one change at a time across the pair. A DDL change can succeed on only one side (exit 3). SQL with its own `COMMIT` or `ROLLBACK` can also leave a part on node A when it fails there. That ends with exit 3 too. Inspect both schemas before retrying. With exit 1 read the message: the SQL either failed on A and changed nothing, or is in place on both nodes and only the trigger regeneration failed. In the second case do not repeat the SQL. Remove the cause and run `bin/pgduet upgrade`. Upgrade installed SQL objects with `bin/pgduet upgrade` during a maintenance window after taking backups to get the SQL-side retention checks.
+Schedule one change at a time across the pair. To apply SQL retention checks
+to an existing installation, back up both nodes and run `bin/pgduet upgrade`
+during a maintenance window.
+
+<a id="after-ddl"></a>
+### A migration stopped while adding a column
+
+Suppose the connection dropped while you were adding `paid_at` to `orders`.
+Pause writes to the table on both nodes before retrying. First find out
+which nodes received the file.
+
+| Message from `pgduet ddl` | Exit | Where to look |
+| --- | --- | --- |
+| `rolled back there` and `node B was not touched` | 1 | A rolled back the transaction. Check the failing SQL. |
+| `A rollback could not be confirmed` or `a part` | 3 | Find which node stopped. If it was A, the SQL never went to B. |
+| `psql exited without confirming the end of the SQL` | 3 | The client may have stopped early or ignored an error. Inspect both sides. |
+| `succeeded on node A but FAILED on node B` | 3 | A has the change. Decide whether to apply the missing steps on B or undo the change on A. |
+| `the triggers of the managed tables are out of date` | 1 | Both nodes have the SQL. Fix the reported error and run `bin/pgduet upgrade`. Do not repeat the migration. |
+
+If you used `PREPARE TRANSACTION` or the outcome is unclear, run this
+query on each node first. A prepared transaction can hold locks even after
+the client exits.
+
+```sql
+SELECT gid, prepared, owner, database
+FROM pg_prepared_xacts
+WHERE database = current_database();
+```
+
+Match each `gid` to the transaction coordinator's record before anyone
+commits or rolls it back. Other work can appear here. An empty result
+does not rule out a previous commit.
+
+Now connect to the application database on each node. Use `\d+ public.orders`
+with your actual table name to compare the column type, default and any
+indexes or constraints the migration touched. Recheck both schemas after
+repair. Check `bin/pgduet wait` and `bin/pgduet verify --diff --fk` before
+resuming writes.
+
+One [CLI test](../test/t11_cli.sh) ends a migration with
+`PREPARE TRANSACTION`. The client exits successfully, yet a transaction
+remains prepared on A. In this case `pgduet` exits 3 before sending the
+file to B. It leaves the transaction for the operator to investigate.
+
+Give `ddl` plain SQL. Leave out `BEGIN`, `COMMIT`, `ROLLBACK` and
+`PREPARE TRANSACTION`. Avoid `psql` commands such as `\set` and `\o`.
+They can hide the output needed to interpret a failure or change error
+handling. On a connection or client failure, or when a failed script
+contains a backslash (even in a string), treat rollback as unconfirmed.
 
 ### When init was interrupted
 

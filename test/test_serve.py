@@ -137,11 +137,19 @@ class CommandLine(Fixture):
                              env=dict(self.env, **more), cwd=self.dir, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
         def finish():
-            if p.poll() is None:
+            # Probes run in their own process groups. Give serve a chance
+            # to stop them before the fixture removes their working directory.
+            try:
+                if p.poll() is None:
+                    p.terminate()
+                p.wait(timeout=10)
+            except subprocess.TimeoutExpired:
                 p.kill()
-            p.wait()
-            p.stdout.close()
-            p.stderr.close()
+                p.wait()
+                raise
+            finally:
+                p.stdout.close()
+                p.stderr.close()
         self.addCleanup(finish)
         self.address = ("127.0.0.1", port)
         return p

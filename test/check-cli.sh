@@ -9,6 +9,33 @@ cat > "$work/psql" <<'STUB'
 sql=$(cat)
 printf '%s\n' "$*" >> "$STUB_DIR/args"
 printf '%s\n' "$sql" >> "$STUB_DIR/sql"
+case "$sql" in
+    *"-- ddl outcome"*)
+        if [ "$1" = "host=${STUB_FAIL_NODE:-}" ]; then
+            printf '%s\n' "${STUB_TAG:-}"
+            exit "${STUB_STATUS:-3}"
+        fi
+        ;;
+esac
+case "$sql" in
+    *'\qecho pgduet-end :QUIET :ON_ERROR_STOP :LAST_ERROR_SQLSTATE'*)
+        # A successful script has to reach the trailer and still report errors.
+        if [ "$1" = "host=${STUB_FINISH_NODE:-}" ]; then
+            case "$STUB_FINISH" in
+                short) exit 0 ;;
+                quiet) echo "pgduet-end 1 1 00000"; exit 0 ;;
+                ignored) echo "pgduet-end off 1 22012"; exit 0 ;;
+                keepgoing) echo "pgduet-end off off 00000"; exit 0 ;;
+                rollback) echo ROLLBACK ;;
+                prepared) echo 'PREPARE TRANSACTION' ;;
+                twice) echo 'pgduet-end off 1 00000' ;;
+                value) echo '| PREPARE TRANSACTION |' ;;
+                *) exit 5 ;;
+            esac
+        fi
+        echo 'pgduet-end off 1 00000'
+        exit 0 ;;
+esac
 case "$sql" in *"SELECT pgduet.refresh_table("*) [ "${STUB_REFRESH:-ok}" = ok ] || exit 3 ;; esac
 case "$sql" in
     *"WITH expected(pubname, rel)"*) echo '1|1|1|1|1|0|0' ;;
@@ -69,6 +96,47 @@ bin/pgduet ddl "SELECT 1" 2>/dev/null || bad "ddl must succeed when every step d
 if out=$(STUB_REFRESH=fail bin/pgduet ddl "SELECT 1" 2>&1); then bad "ddl must not exit 0 when trigger regeneration failed"; else rc=$?; fi
 same "$rc" 1 "exit status of ddl after a failed regeneration"
 case "$out" in *"do not run it again"*) ;; *) bad "ddl must say that the SQL itself is in place: $out" ;; esac
+
+# A zero exit from psql does not prove it ran the whole file or committed.
+for node in a b; do
+    for how in short quiet ignored keepgoing rollback prepared twice; do
+        : > "$work/args"
+        if out=$(STUB_FINISH_NODE=$node STUB_FINISH=$how bin/pgduet ddl "SELECT 1" 2>&1); then
+            bad "ddl accepted $how on $node"
+        else
+            rc=$?
+        fi
+        same "$rc" 3 "uncertain script end ($node, $how)"
+        case "$out" in
+            *"rolled back there"*|*"done on both nodes"*) bad "unexpected assurance ($node, $how)" ;;
+            *"pg_prepared_xacts"*) ;;
+            *) bad "missing inspection advice ($node, $how): $out" ;;
+        esac
+        if [ "$node" = a ] && grep -q '^host=b ' "$work/args"; then bad "touched B after $how on A"; fi
+    done
+done
+STUB_FINISH_NODE=a STUB_FINISH=value bin/pgduet ddl "SELECT 'PREPARE TRANSACTION'" 2>/dev/null ||
+    bad "a query value is not a command tag"
+
+# An absent command tag cannot prove rollback after a connection or client failure.
+for node in a b; do
+    for code in 1 2 3; do
+        : > "$work/args"
+        if out=$(STUB_FAIL_NODE=$node STUB_STATUS=$code bin/pgduet ddl "SELECT 1 -- ddl outcome" 2>&1); then
+            bad "unexpected success after psql exit $code on $node"
+        else
+            rc=$?
+        fi
+        if [ "$node" = a ] && grep -q '^host=b ' "$work/args"; then bad "touched B after failure on A"; fi
+        if [ "$code" = 3 ]; then
+            case "$out" in *"rolled back there"*) ;; *) bad "missing rollback after SQL error on $node" ;; esac
+            if [ "$node" = a ]; then same "$rc" 1 "script error on A"; else same "$rc" 3 "failure on B"; fi
+        else
+            same "$rc" 3 "unconfirmed outcome on $node"
+            case "$out" in *"rollback could not be confirmed"*) ;; *) bad "unconfirmed outcome on $node: $out" ;; esac
+        fi
+    done
+done
 
 # The preview asks both databases. Even --yes must not turn it into a purge.
 for args in '--dry-run' '--purge --dry-run' '--dry-run --yes --purge'; do

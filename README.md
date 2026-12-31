@@ -305,10 +305,10 @@ seconds from wiping node B until both nodes were identical (s8).
 - Tables need a primary key of a built-in scalar type or an enum. Partitioned
   tables, inheritance, unlogged tables and deferrable keys are refused.
 - Sequences that are not owned by a column of a managed table are not split.
-- DDL must go through `pgduet ddl`. If it fails on the second node the CLI
-  exits with status 3 and the schemas differ until you fix them. Leave `BEGIN`,
-  `COMMIT` and `ROLLBACK` out of the SQL. With them a part can stay in place
-  after a failure, also on the first node.
+- Run schema changes with `pgduet ddl`. Use plain SQL and let the tool
+  control the transaction on each node. If it exits with status 3, stop
+  writes to the affected tables and [check pending transactions and both schemas](docs/operations.md#after-ddl)
+  before retrying. Even a failure on A can leave part of a migration in place.
 - **Dropping a table that still receives writes stops replication.** Stop
   writing to it on both nodes and run `pgduet wait` before
   `pgduet ddl "DROP TABLE ..."` ([procedure](docs/operations.md#drop-a-managed-table)).

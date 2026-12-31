@@ -138,10 +138,30 @@ above the larger of the two nodes' current maximum (t06). Sequences not owned
 by a column are not touched.
 
 **DDL** is not replicated by logical replication. `pgduet ddl` runs the same SQL
-on A, then on B, each in one transaction, then regenerates the triggers and
-registers new tables that have a primary key. If B fails, the CLI exits with
-status 3 and says that the schemas now differ (t11). If the SQL worked on both
-nodes and the triggers could not be regenerated, it exits with status 1 and says
+on A, then on B, with `psql -1` on each node. Only plain SQL without its own
+transaction control fits that contract. `psql` exit 3 indicates a script
+error with `ON_ERROR_STOP`. A client or connection failure gives less
+information. Transaction tags can reveal an earlier commit, rollback or
+prepare. On a failed script a backslash alone is enough to withhold a
+rollback claim.
+
+A clean `psql` exit can also leave pending work. For example, a file can
+end in `PREPARE TRANSACTION`. To tell rows from command tags, `ddl` asks
+`psql` to put borders around query results. A row whose value happens to be
+`ROLLBACK` is then just data. After the SQL, `\qecho` writes a completion line
+to the same channel as the results. The line must occur once, at the end,
+with quiet mode off, error stopping enabled and no recorded SQL error.
+An early `\q` skips it and `\o` can redirect it. An explicit rollback or
+prepare tag still stops the run even with the completion line.
+
+These checks catch common mistakes in trusted migrations. They cannot
+validate arbitrary `psql` programs. A script can change the settings,
+switch databases or forge output. Send plain SQL, keep control of the
+transactions in `pgduet` and check both schemas after an interruption.
+
+`pgduet ddl` exits 3 on an uncertain outcome on A or a failure on B (t11).
+If both nodes accept the SQL it refreshes triggers and registers new tables
+with a primary key. If trigger regeneration fails, it exits 1 and says
 so. A managed table that the SQL dropped is removed from `pgduet.managed` along
 with its generated functions (7.16). Between the two steps,
 changes to an altered table cannot be applied on the node that does not have the

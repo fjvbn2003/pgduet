@@ -2,7 +2,7 @@
 # Start two PostgreSQL containers, run every test, clean up.
 #
 #   test/run.sh                 all tests
-#   test/run.sh t02 t05         only the tests whose file name starts with these
+#   test/run.sh t00_init t01 t03 t11  CLI checks with their setup (file name prefixes)
 #   KEEP=1 test/run.sh          leave the containers running afterwards
 #   BENCH=1 test/run.sh         also run test/bench.sh (several minutes)
 #   RANDOM_RUNS=5 RANDOM_SECS=30  size of the randomized test (t08)

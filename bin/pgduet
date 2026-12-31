@@ -64,7 +64,7 @@ Commands
                 --timeout S        (default 60)
   ddl         run the same SQL on node A, then on node B
                 "SQL" | -f FILE    statements to run (each node in one transaction).
-                                   Leave out BEGIN, COMMIT and ROLLBACK
+                                   Use SQL only. Leave transaction control to pgduet
                 --no-register      do not start managing tables the SQL created
                 A managed table that the SQL drops is no longer managed. Before a
                 DROP TABLE stop writing to that table and run "pgduet wait".
@@ -96,7 +96,7 @@ PostgreSQL 16 or later on both nodes; the two nodes may run different major
 versions (docs/versions.md). init refuses older servers.
 
 Exit status: 0 ok, 1 error, 2 verify found a difference, 3 ddl or upgrade confirmed on A only,
-or ddl failed on A after a COMMIT or ROLLBACK in the SQL itself.
+or ddl stopped with an uncertain outcome on A.
 ddl also exits 1 when the SQL is in place on both nodes but a later step, such as
 regenerating the triggers, failed; the message says so.
 EOF
@@ -139,15 +139,17 @@ peer_dsn_of() { case "$1" in a) printf '%s' "$PGDUET_A_PEER_DSN" ;; b) printf '%
 other()   { case "$1" in a) printf b ;; b) printf a ;; esac; }
 node_num() { case "$1" in a) printf 1 ;; b) printf 2 ;; esac; }
 
-# q NODE [psql args...]   SQL on stdin; unaligned tuples-only output.
-# PGDUET_PSQL may be several words (e.g. "docker exec -i db psql"), hence unquoted.
-q() {
+# Keep the psql exit code for ddl. In particular, losing the connection is not a SQL error.
+run_psql() {
     local node="$1"; shift
+    # PGDUET_PSQL may be several words (e.g. "docker exec -i db psql").
     # shellcheck disable=SC2086
-    # psql exits 3 on an SQL error; the tool reserves 2 and 3 for verify and
-    # ddl, so every other failure is reported as 1
-    $PGDUET_PSQL "$(dsn_of "$node")" -X -q -A -t -v ON_ERROR_STOP=1 -v VERBOSITY=terse "$@" || return 1
+    $PGDUET_PSQL "$(dsn_of "$node")" -X -q -A -t -v ON_ERROR_STOP=1 -v VERBOSITY=terse "$@"
 }
+
+# q NODE [psql args...]   SQL on stdin; unaligned tuples-only output.
+# The CLI reserves 2 and 3 for verify and ddl.
+q() { run_psql "$@" || return 1; }
 
 # -------------------------------------------------------------- versions ----
 # Major version of each node, filled in by check_versions.
@@ -1361,11 +1363,62 @@ warn_unmanaged() {
     done
 }
 
-# Run SQL on a node in the one transaction that psql -1 opens. Prints "ended" if the SQL also ended a transaction
-# itself: psql cannot undo what such a COMMIT made permanent, nor statements that ran after it on their own.
-# Without QUIET psql prints the name of each completed statement, but not of its own BEGIN and COMMIT.
+# psql -1 normally commits the file. A script can exit early, hide errors or
+# end the transaction itself. Keep data rows framed so that SELECT 'ROLLBACK'
+# is not taken for a command tag. Flush a final statement without a semicolon
+# before asking psql to report completion on its usual query output channel.
 run_ddl() {
-    printf '\\set QUIET off\n%s\n' "$2" | q "$1" -1 | awk '/^(COMMIT|ROLLBACK|PREPARE TRANSACTION)$/ && !n++ { print "ended" }'
+    local report rc=0
+    report="$(printf '\\set QUIET off\n%s\n;\n\\qecho pgduet-end :QUIET :ON_ERROR_STOP :LAST_ERROR_SQLSTATE\n' "$2" |
+        run_psql "$1" -1 -P format=aligned -P border=2 |
+        awk -v marker='pgduet-end off 1 00000' '
+            /^COMMIT$/ { committed = 1 }
+            /^ROLLBACK$/ { rolled = 1 }
+            /^PREPARE TRANSACTION$/ { prepared = 1 }
+            $0 == marker { seen++ }
+            END {
+                if (prepared) print "prepared"
+                else if (rolled) print "rollback"
+                else if (seen == 1 && $0 == marker) print committed ? "committed" : "complete"
+                else if (committed) print "ended"
+            }
+        ')" || rc=$?
+
+    if [ "$report" = prepared ]; then
+        echo prepared
+    elif [ "$rc" = 0 ]; then
+        case "$report" in
+            complete|committed) return 0 ;;
+            rollback) echo rollback ;;
+            *) echo incomplete ;;
+        esac
+    elif [ "$rc" != 3 ] || [[ "$2" == *\\* ]]; then
+        # Only psql exit 3 means a script error with ON_ERROR_STOP. Without a
+        # SQL parser, a backslash in a literal also warrants checking both nodes.
+        echo unknown
+    elif [ -n "$report" ]; then
+        echo ended
+    fi
+    return 1
+}
+
+ddl_unconfirmed() {
+    printf 'pgduet: error: ddl stopped on node %s. A rollback could not be confirmed.\n' "$1" >&2
+    if [ "$1" = A ]; then
+        printf 'pgduet: node B was not touched.\n' >&2
+    else
+        printf 'pgduet: the SQL succeeded on node A.\n' >&2
+    fi
+    if [ "$2" = prepared ]; then
+        printf 'pgduet: psql reported PREPARE TRANSACTION. A prepared transaction can still hold locks.\n' >&2
+    elif [ "$2" = rollback ]; then
+        printf 'pgduet: psql reported ROLLBACK. Check which changes took effect.\n' >&2
+    elif [ "$2" = incomplete ]; then
+        printf 'pgduet: psql exited without confirming the end of the SQL. Check for psql commands and ignored errors.\n' >&2
+    fi
+    printf 'pgduet: check pg_prepared_xacts with the transaction coordinator and compare both schemas\n' >&2
+    printf 'pgduet: before retrying. Some changes can be in place. Keep writes off the affected tables.\n' >&2
+    exit 3
 }
 
 cmd_ddl() {
@@ -1391,9 +1444,10 @@ cmd_ddl() {
     before="$(echo "SELECT qname || '#' || qname::regclass::oid FROM pgduet.candidate_tables();" | q a)"
 
     info "node A: running"
-    local ended
-    if ! ended="$(run_ddl a "$sql")"; then
-        [ -n "$ended" ] || die "the SQL failed on node A and was rolled back there; node B was not touched"
+    local result
+    if ! result="$(run_ddl a "$sql")"; then
+        [ -n "$result" ] || die "the SQL failed on node A and was rolled back there; node B was not touched"
+        [ "$result" = ended ] || ddl_unconfirmed A "$result"
         printf 'pgduet: error: the SQL failed on node A, but it contains its own COMMIT or ROLLBACK.\n' >&2
         printf 'pgduet: a part of it can be in place there. Node B was not touched, so the two schemas can differ now.\n' >&2
         printf 'pgduet: compare both nodes before you write to these tables. Undo that part on node A, or run it\n' >&2
@@ -1401,8 +1455,10 @@ cmd_ddl() {
         exit 3
     fi
     info "node B: running"
-    if ! ended="$(run_ddl b "$sql")"; then
-        if [ -z "$ended" ]; then
+    if ! result="$(run_ddl b "$sql")"; then
+        if [ -n "$result" ] && [ "$result" != ended ]; then
+            ddl_unconfirmed B "$result"
+        elif [ -z "$result" ]; then
             printf 'pgduet: error: the SQL succeeded on node A but FAILED on node B (rolled back there).\n' >&2
             printf 'pgduet: the two schemas now differ. Fix the cause and run the same SQL on node B only,\n' >&2
         else

@@ -97,16 +97,22 @@ looks like it simplifies something, check the "holes found" section first.
 You need Docker and a local `postgres:16` image (the scripts never pull one).
 
 ```sh
-test/run.sh                    # every scenario, about 10 minutes
-test/run.sh t02 t05            # selected scenarios
+test/run.sh                    # every scenario
+test/run.sh t00_init t01 t03 t11  # CLI checks and their setup
 KEEP=1 test/run.sh t00 t03     # leave the containers running to poke at them
 RANDOM_RUNS=10 RANDOM_SECS=60 test/run.sh t00 t08   # longer randomized load
 BENCH=1 test/run.sh            # also measure the cost (several more minutes)
 ```
 
+The files share a database during a run. For the CLI checks in `t11`,
+`t00_init` sets up replication, `t01` creates `t1` and `t03` creates `t3`.
+Look for the case where the file ends in `PREPARE TRANSACTION`. The test
+expects one prepared transaction on A and none on B. After it cleans up,
+neither node should have that transaction.
+
 The scripts start two containers (`pgduet-a`, `pgduet-b`) on a private network,
-publish their ports on 127.0.0.1 only, and remove them at the end. Results are
-appended to `test/.results` (one `PASS`/`FAIL` line per check).
+publish their ports on 127.0.0.1 only, and remove them at the end. Each run
+starts a fresh `test/.results` file with a `PASS`, `FAIL` or `SKIP` per check.
 
 Every scenario ends by comparing a content hash of every managed table on both
 nodes (`pgduet verify`). A change is not done until all scenarios pass and the

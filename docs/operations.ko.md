@@ -163,7 +163,52 @@ bin/pgduet verify --diff --fk
 bin/pgduet purge --dry-run --tombstones '30 days' --conflicts '90 days'
 ```
 
-한 번에 한 운영자만 구성을 변경합니다. DDL은 한쪽만 성공할 수 있습니다. SQL 안에 `COMMIT`이나 `ROLLBACK`이 있으면 A에서 실패해도 일부가 A에 남을 수 있고, 이때도 종료 코드는 3입니다. 종료 코드 3이면 양쪽 스키마를 비교한 뒤 재시도합니다. 종료 코드 1이면 메시지를 확인합니다. A에서 실패해 아무것도 바뀌지 않았거나, SQL은 양쪽에 적용됐지만 트리거를 다시 만들지 못한 경우입니다. 후자라면 같은 SQL을 다시 실행하지 말고 원인을 해결한 뒤 `bin/pgduet upgrade`를 실행합니다. 기존 설치에도 SQL 보존 기간 검사를 적용하려면 양쪽을 백업한 뒤 점검 시간에 `bin/pgduet upgrade`로 SQL 객체를 갱신합니다.
+두 노드의 구성을 한 번에 한 사람만 변경합니다. 기존 설치에 SQL 보존 기간 검사를
+적용할 때는 두 노드를 백업하고 점검 시간에 `bin/pgduet upgrade`를 실행합니다.
+
+<a id="after-ddl"></a>
+### 열을 추가하다가 멈췄을 때
+
+`orders`에 `paid_at`을 추가하다가 연결이 끊겼습니다. 같은 파일을 다시 실행하기
+전에 양쪽에서 해당 테이블에 쓰는 작업을 멈추세요. 우선 어느 노드까지 SQL을
+보냈는지 확인하세요.
+
+| `pgduet ddl`이 남긴 문구 | 종료 코드 | 확인할 곳 |
+| --- | --- | --- |
+| `rolled back there`, `node B was not touched` | 1 | A가 이 트랜잭션을 취소했습니다. 실패한 SQL부터 확인합니다. |
+| `A rollback could not be confirmed` 또는 `a part` | 3 | 어느 노드에서 멈췄는지 확인합니다. A에서 멈췄다면 B에는 SQL을 보내지 않았습니다. |
+| `psql exited without confirming the end of the SQL` | 3 | 파일이 끝나기 전에 종료했거나 오류를 무시했을 수 있습니다. 양쪽 상태를 먼저 대조하세요. |
+| `succeeded on node A but FAILED on node B` | 3 | A에는 적용됐습니다. B에 빠진 변경만 적용할지, A를 되돌릴지 결정합니다. |
+| `the triggers of the managed tables are out of date` | 1 | 양쪽에 SQL이 적용됐습니다. 오류 원인을 고치고 `bin/pgduet upgrade`를 실행하세요. 같은 SQL을 반복하지 마세요. |
+
+`PREPARE TRANSACTION`을 썼거나 결과가 불분명하면 아래 조회부터 양쪽에서
+실행하세요. 미결 트랜잭션이 잠금을 잡고 있으면 테이블 조회도 기다릴 수 있습니다.
+
+```sql
+SELECT gid, prepared, owner, database
+FROM pg_prepared_xacts
+WHERE database = current_database();
+```
+
+행이 있으면 트랜잭션을 관리하는 쪽의 기록과 `gid`를 대조하세요. 이 목록에는 다른
+작업도 나옵니다. 기록을 확인하기 전에 임의로 확정하거나 취소하지 마세요. 결과가
+비어 있어도 이미 반영된 변경은 남아 있을 수 있습니다.
+
+이제 A와 B의 애플리케이션 데이터베이스에서 `\d+ public.orders`를 실행합니다.
+실제 테이블 이름으로 바꿔서 열 이름과 자료형, 기본값, 함께 바뀐 인덱스와
+제약 조건을 대조하세요. 누락된 변경을 정리한 뒤 두 스키마를 다시 비교합니다.
+`bin/pgduet wait`와 `bin/pgduet verify --diff --fk` 결과를 확인한 뒤 쓰기를 재개합니다.
+
+[명령행 시험](../test/t11_cli.sh)에는 마지막 줄이
+`PREPARE TRANSACTION`인 파일도 있습니다. 이 경우 `psql`이 성공으로 끝나도
+A에 미결 트랜잭션이 남습니다. `pgduet`은 종료 코드 3으로 멈추고 B에 파일을
+보내지 않습니다. 도구가 남은 트랜잭션을 자동으로 처리하지도 않습니다.
+
+`ddl`에는 SQL만 전달하세요. `BEGIN`, `COMMIT`, `ROLLBACK`, `PREPARE TRANSACTION`은
+빼고 `psql`의 `\set`이나 `\o`도 쓰지 마세요. 명령이 출력하는 단서를 숨기거나
+오류 처리 방식을 바꿀 수 있습니다. 연결이 끊기거나 클라이언트가 실패한 경우,
+또는 역슬래시가 들어간 SQL이 실패한 경우에는 취소 여부를 단정하지 않습니다.
+문자열 안의 역슬래시도 여기에 해당합니다.
 
 <a id="when-init-was-interrupted"></a>
 ### init이 중간에 멈춘 경우

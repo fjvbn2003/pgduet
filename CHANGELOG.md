@@ -10,10 +10,12 @@
 
 ### Partly applied SQL and interrupted copies
 
-- `ddl` no longer says `rolled back` when the SQL contains its own `COMMIT` or
-  `ROLLBACK` and then fails. `psql -1` cannot undo that part. The message says
-  that a part can be in place, and on node A the exit status is now 3
-  instead of 1. Plain failing SQL behaves as before.
+- If `ddl` cannot confirm a rollback on A it exits 3. A migration can leave
+  committed changes or a prepared transaction behind. This also covers
+  failures with hidden transaction output and lost connections. A zero
+  exit from `psql` is insufficient if it quit early, reported a pending
+  transaction or missed the end of the file. See
+  [how to check both nodes](docs/operations.md#after-ddl).
 - `init --assume-synced` refuses a table that has rows on one node only. It
   used to start replication and exit 0, and the missing rows never arrived.
   At the end it now says that the rows were not compared.

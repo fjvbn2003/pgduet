@@ -2,6 +2,13 @@
 # 11. The command line: status, conflicts, ddl failing on one node, upgrade, teardown.
 . "$(dirname "$0")/lib.sh"
 
+# The suite shares a database. Stop before changing subscriptions if the setup is missing.
+ready="SELECT to_regclass('pgduet.node') IS NOT NULL AND to_regclass('public.t1') IS NOT NULL AND to_regclass('public.t3') IS NOT NULL"
+if [ "$(sa "$ready")|$(sb "$ready")" != "t|t" ]; then
+    fail "check the two test databases and run test/run.sh t00_init t01 t03 t11"
+    exit 1
+fi
+
 json_ok() { sa "SELECT (\$json\$$1\$json\$::jsonb) IS NOT NULL" 2>/dev/null; }
 
 out="$(pgduet status --json 2>/dev/null)"
@@ -45,6 +52,91 @@ eq "$rc" 1 "ddl whose second statement fails on node A exits with status 1"
 case "$out" in *"was rolled back there"*) pass "and says that node A was rolled back" ;; *) fail "and says that node A was rolled back: $out" ;; esac
 both "$(has_col whole)" 0 "which is true: neither node has the column"
 migration="$(mktemp)"
+# psql can hide COMMIT tags. Inspect each schema independently.
+for mode in '\set QUIET 1' '\o /dev/null'; do
+    printf '%s\n' "$mode" "ALTER TABLE t3 ADD COLUMN quiet_col int;" "COMMIT;" "SELECT 1/0;" > "$migration"
+    out="$(pgduet ddl -f "$migration" 2>&1)"; rc=$?
+    eq "$rc|$(sa "$(has_col quiet_col)")|$(sb "$(has_col quiet_col)")" "3|1|0" "a hidden COMMIT can still persist on A ($mode)"
+    case "$out" in
+        *"rolled back there"*) fail "false rollback with $mode: $out" ;;
+        *"rollback could not be confirmed"*) pass "ddl asks for inspection with $mode" ;;
+        *) fail "unexpected message with $mode: $out" ;;
+    esac
+    sa "ALTER TABLE t3 DROP COLUMN quiet_col" >/dev/null
+done
+
+# With output redirected on A, psql can exit 0 without confirming the file.
+printf '%s\n' '\o /dev/null' "ALTER TABLE t3 ADD COLUMN hidden_result int;" > "$migration"
+out="$(pgduet ddl -f "$migration" 2>&1)"; rc=$?
+eq "$rc|$(sa "$(has_col hidden_result)")|$(sb "$(has_col hidden_result)")" "3|1|0" "no completion line on A stops ddl before B"
+case "$out" in
+    *"node B was not touched"*"without confirming the end"*) pass "ddl explains why it stopped on A" ;;
+    *) fail "unexpected result after hiding A's output: $out" ;;
+esac
+sa "ALTER TABLE t3 DROP COLUMN hidden_result" >/dev/null
+
+# Only B has occupied. Redirect only there, so A can confirm completion.
+# B commits first_part before its second ALTER TABLE fails.
+sb "ALTER TABLE t3 ADD COLUMN occupied int" >/dev/null
+cat > "$migration" <<'SQL'
+SELECT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = 't3'::regclass
+               AND attname = 'occupied' AND NOT attisdropped) AS already_here
+\gset
+\if :already_here
+\o /dev/null
+\endif
+ALTER TABLE t3 ADD COLUMN first_part int;
+COMMIT;
+ALTER TABLE t3 ADD COLUMN occupied int;
+SQL
+out="$(pgduet ddl -f "$migration" 2>&1)"; rc=$?
+eq "$rc|$(sa "$(has_col first_part)")|$(sb "$(has_col first_part)")" "3|1|1" "node B kept a part despite the failure"
+case "$out" in
+    *"rolled back there"*) fail "false rollback on B: $out" ;;
+    *"stopped on node B"*"rollback could not be confirmed"*"succeeded on node A"*) pass "ddl does not assume B rolled back" ;;
+    *) fail "unexpected result after hiding B's output: $out" ;;
+esac
+sboth "ALTER TABLE t3 DROP COLUMN IF EXISTS first_part, DROP COLUMN IF EXISTS occupied" >/dev/null
+
+# Inspect and release only this test's prepared transaction before accessing t3 again.
+gid="pgduet_t11_$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
+[[ "$gid" =~ ^pgduet_t11_[0-9a-f]{32}$ ]] || exit 1
+out="$(pgduet ddl "ALTER TABLE t3 ADD COLUMN held int; PREPARE TRANSACTION '$gid'; SELECT 1/0" 2>&1)"; rc=$?
+pending="$(sa "SELECT count(*) FROM pg_prepared_xacts WHERE gid = '$gid' AND database = current_database() AND owner = current_user")"
+if [ "$pending" = 1 ]; then sa "ROLLBACK PREPARED '$gid'" >/dev/null || exit 1; fi
+eq "$rc|$pending" "3|1" "PREPARE leaves an unresolved transaction on A"
+case "$out" in
+    *"prepared transaction"*"pg_prepared_xacts"*) pass "ddl identifies a possible prepared transaction" ;;
+    *) fail "ddl did not identify the prepared transaction: $out" ;;
+esac
+
+# A terminal PREPARE can leave pending work even when psql exits zero.
+# Use a fresh ID and release our own transaction before asserting the result.
+gid="pgduet_last_$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
+[[ "$gid" =~ ^pgduet_last_[0-9a-f]{32}$ ]] || exit 1
+qry="SELECT count(*) FROM pg_prepared_xacts WHERE gid = '$gid' AND database = current_database() AND owner = current_user"
+[ "$(sa "$qry")|$(sb "$qry")" = "0|0" ] || exit 1
+out="$(pgduet ddl "SELECT 42; PREPARE TRANSACTION '$gid'" 2>&1)"; rc=$?
+a_pending="$(sa "$qry")"; b_pending="$(sb "$qry")"
+if [ "$a_pending" = 1 ]; then sa "ROLLBACK PREPARED '$gid'" >/dev/null || exit 1; fi
+if [ "$b_pending" = 1 ]; then sb "ROLLBACK PREPARED '$gid'" >/dev/null || exit 1; fi
+eq "$rc|$a_pending|$b_pending" "3|1|0" "a terminal PREPARE on A stops ddl before B"
+case "$out" in
+    *"prepared transaction"*"pg_prepared_xacts"*) pass "ddl reports the pending work" ;;
+    *) fail "missing prepared transaction advice: $out" ;;
+esac
+both "$qry" 0 "no pending transaction from the terminal PREPARE test"
+
+# The same text can occur as data. A trailing comment can hide a semicolon.
+out="$(pgduet ddl "SELECT 'PREPARE TRANSACTION'; SELECT 'ROLLBACK' -- values" 2>&1)"; rc=$?
+eq "$rc" 0 "query values are not transaction tags"
+printf '%s\n' '\q' 'ALTER TABLE t3 ADD COLUMN quit_col int;' >"$migration"
+out="$(pgduet ddl -f "$migration" 2>&1)"; rc=$?
+eq "$rc|$(sa "$(has_col quit_col)")|$(sb "$(has_col quit_col)")" "3|0|0" "an early psql exit is not success"
+printf '%s\n' '\set ON_ERROR_STOP off' 'SELECT 1/0;' '\set ON_ERROR_STOP 1' >"$migration"
+out="$(pgduet ddl -f "$migration" 2>&1)"; rc=$?
+eq "$rc" 3 "restoring ON_ERROR_STOP cannot hide an earlier error"
+
 printf '%s\n' "BEGIN;" "ALTER TABLE t3 ADD COLUMN part int;" "COMMIT;" "BEGIN;" "SELECT 1/0;" "COMMIT;" > "$migration"
 out="$(pgduet ddl -f "$migration" 2>&1)"; rc=$?
 eq "$(sa "$(has_col part)")|$(sb "$(has_col part)")" "1|0" "a COMMIT in the file leaves a part of it on node A only"
