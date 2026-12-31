@@ -8,6 +8,20 @@
   [The earlier file](test/routing-automatic.cfg) remains a test fixture.
   Review the migration notes before changing an existing proxy.
 
+### Partly applied SQL and interrupted copies
+
+- `ddl` no longer says `rolled back` when the SQL contains its own `COMMIT` or
+  `ROLLBACK` and then fails. `psql -1` cannot undo that part. The message says
+  that a part can be in place, and on node A the exit status is now 3
+  instead of 1. Plain failing SQL behaves as before.
+- `init --assume-synced` refuses a table that has rows on one node only. It
+  used to start replication and exit 0, and the missing rows never arrived.
+  At the end it now says that the rows were not compared.
+- The messages of a stopped first copy point to the steps in
+  [when init was interrupted](docs/operations.md#when-init-was-interrupted).
+- The quick start uses `init --tables ... --copy-schema`. Without that option
+  `init` refuses an empty node B.
+
 ### Checking a busy writer
 
 - The [monitoring example](docs/routing.md#the-account-it-uses) leaves

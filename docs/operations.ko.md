@@ -163,7 +163,39 @@ bin/pgduet verify --diff --fk
 bin/pgduet purge --dry-run --tombstones '30 days' --conflicts '90 days'
 ```
 
-한 번에 한 운영자만 구성을 변경합니다. DDL은 한쪽만 성공할 수 있으므로 종료 코드 3이면 양쪽 스키마를 비교한 뒤 재시도합니다. 종료 코드 1이면 메시지를 확인합니다. A에서 실패해 아무것도 바뀌지 않았거나, SQL은 양쪽에 적용됐지만 트리거를 다시 만들지 못한 경우입니다. 후자라면 같은 SQL을 다시 실행하지 말고 원인을 해결한 뒤 `bin/pgduet upgrade`를 실행합니다. 기존 설치에도 SQL 보존 기간 검사를 적용하려면 양쪽을 백업한 뒤 점검 시간에 `bin/pgduet upgrade`로 SQL 객체를 갱신합니다.
+한 번에 한 운영자만 구성을 변경합니다. DDL은 한쪽만 성공할 수 있습니다. SQL 안에 `COMMIT`이나 `ROLLBACK`이 있으면 A에서 실패해도 일부가 A에 남을 수 있고, 이때도 종료 코드는 3입니다. 종료 코드 3이면 양쪽 스키마를 비교한 뒤 재시도합니다. 종료 코드 1이면 메시지를 확인합니다. A에서 실패해 아무것도 바뀌지 않았거나, SQL은 양쪽에 적용됐지만 트리거를 다시 만들지 못한 경우입니다. 후자라면 같은 SQL을 다시 실행하지 말고 원인을 해결한 뒤 `bin/pgduet upgrade`를 실행합니다. 기존 설치에도 SQL 보존 기간 검사를 적용하려면 양쪽을 백업한 뒤 점검 시간에 `bin/pgduet upgrade`로 SQL 객체를 갱신합니다.
+
+<a id="when-init-was-interrupted"></a>
+### init이 중간에 멈춘 경우
+
+`init`은 테이블을 차례로 복사합니다. 도중에 멈추거나 `--sync-timeout`이 지나면
+받는 노드에는 복사가 끝난 테이블과 빈 테이블이 함께 남습니다. 이 상태에서 `init`을
+다시 실행하면 양쪽에 행이 있다고 거부합니다. `--assume-synced`는 아무것도 복사하지
+않으므로 여기에는 맞지 않습니다.
+
+아래는 A에서 B로 복사하던 예입니다. B에는 애플리케이션을 연결하지 마세요.
+
+1. 끝나지 않은 설정을 제거합니다.
+
+   ```sh
+   bin/pgduet teardown --yes --purge
+   ```
+
+2. B에 복사본 말고 다른 데이터가 없는지 확인합니다. 그런 다음 **B에서** 선택한
+   테이블을 한 문장으로 모두 비웁니다. 외래 키가 가리키는 테이블은 하나만 비울 수
+   없습니다.
+
+   ```sql
+   TRUNCATE orders, customers;
+   ```
+
+3. B에 테이블이 이미 있으므로 `--copy-schema` 없이 다시 시작합니다. 복사에 걸릴
+   시간을 초 단위로 넉넉하게 줍니다.
+
+   ```sh
+   bin/pgduet init --tables orders,customers --sync-timeout 36000
+   bin/pgduet verify --wait 60
+   ```
 
 ### 구독이 다른 슬롯을 가리킬 때
 

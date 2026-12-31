@@ -38,6 +38,31 @@ eq "$(sa "SELECT count(*) FROM pgduet.managed WHERE rel = to_regclass('only_on_b
 out="$(pgduet ddl "CREATE TABLE syntax error here" 2>&1)"; rc=$?
 eq "$rc" 1 "ddl that fails on node A exits with status 1 and leaves B alone"
 
+# psql -1 cannot undo what a COMMIT inside the SQL made permanent
+has_col() { echo "SELECT count(*) FROM pg_attribute WHERE attrelid = 't3'::regclass AND attname = '$1' AND NOT attisdropped"; }
+out="$(pgduet ddl "ALTER TABLE t3 ADD COLUMN whole int; SELECT 1/0" 2>&1)"; rc=$?
+eq "$rc" 1 "ddl whose second statement fails on node A exits with status 1"
+case "$out" in *"was rolled back there"*) pass "and says that node A was rolled back" ;; *) fail "and says that node A was rolled back: $out" ;; esac
+both "$(has_col whole)" 0 "which is true: neither node has the column"
+migration="$(mktemp)"
+printf '%s\n' "BEGIN;" "ALTER TABLE t3 ADD COLUMN part int;" "COMMIT;" "BEGIN;" "SELECT 1/0;" "COMMIT;" > "$migration"
+out="$(pgduet ddl -f "$migration" 2>&1)"; rc=$?
+eq "$(sa "$(has_col part)")|$(sb "$(has_col part)")" "1|0" "a COMMIT in the file leaves a part of it on node A only"
+eq "$rc" 3 "ddl then exits with status 3"
+case "$out" in *"rolled back there"*) fail "and does not claim a rollback: $out" ;; *"part of it can be in place"*) pass "and does not claim a rollback" ;; *) fail "unexpected message: $out" ;; esac
+printf '%s\n' "ROLLBACK;" "ALTER TABLE t3 ADD COLUMN tail int;" "SELECT 1/0;" > "$migration"
+out="$(pgduet ddl -f "$migration" 2>&1)"; rc=$?
+eq "$rc|$(sa "$(has_col tail)")" "3|1" "statements after a ROLLBACK in the file are not undone either"
+sa "ALTER TABLE t3 DROP COLUMN part; ALTER TABLE t3 DROP COLUMN tail" >/dev/null
+sb "ALTER TABLE t3 ADD COLUMN here int" >/dev/null
+out="$(pgduet ddl "ALTER TABLE t3 ADD COLUMN b1 int; COMMIT; ALTER TABLE t3 ADD COLUMN here int" 2>&1)"; rc=$?
+eq "$rc|$(sb "$(has_col b1)")" "3|1" "a part of the SQL is in place on node B after its COMMIT"
+case "$out" in *"(rolled back there)"*) fail "ddl does not claim a rollback on node B: $out" ;; *"run what is missing"*) pass "ddl does not claim a rollback on node B" ;; *) fail "unexpected message: $out" ;; esac
+rm -f "$migration"
+out="$(pgduet ddl "BEGIN ISOLATION LEVEL SERIALIZABLE; ALTER TABLE t3 DROP COLUMN b1; ALTER TABLE t3 DROP COLUMN here; COMMIT" 2>&1)"; rc=$?
+eq "$rc" 0 "a file with its own BEGIN and COMMIT that succeeds still works"
+converged "after the partly applied SQL was completed by hand"
+
 # adding a column through ddl keeps conflict handling working for it
 pgduet ddl "ALTER TABLE t3 ADD COLUMN added int" 2>/dev/null
 partition
@@ -195,6 +220,30 @@ eq "$rc" 0 "init works after a teardown and a dropped table"
 if wait_until 10 healthy; then pass "check is healthy after that init"; else fail "check after that init: $(pgduet check)"; fi
 pgduet teardown --yes --purge >/dev/null 2>&1 || fail "teardown after that init"
 sboth "DROP TABLE torn"
+
+# An interrupted first copy leaves finished tables on both nodes and the others on one.
+sboth "CREATE TABLE copied (id int PRIMARY KEY, v text); INSERT INTO copied VALUES (1, 'x'), (2, 'y');
+       CREATE TABLE missed (id int PRIMARY KEY, v text)"
+sa "INSERT INTO missed VALUES (1, 'only on a')" >/dev/null
+out="$(pgduet init --tables copied,missed 2>&1)"; rc=$?
+eq "$rc" 1 "init refuses rows on both nodes"
+case "$out" in *"empty the tables on the node that was being filled"*) pass "and names the way on after an interrupted copy" ;; *) fail "and names the way on after an interrupted copy: $out" ;; esac
+out="$(pgduet init --tables copied,missed --assume-synced 2>&1)"; rc=$?
+eq "$rc" 1 "init --assume-synced refuses a table with rows on one node only"
+case "$out" in *"public.missed has rows on node A only"*) pass "and names the table and the node" ;; *) fail "and names the table and the node: $out" ;; esac
+both "SELECT count(*) FROM pg_subscription WHERE subname = 'pgduet_sub'" 0 "replication was not started"
+sb "TRUNCATE copied, missed" >/dev/null
+out="$(pgduet init --tables copied,missed 2>&1)"; rc=$?
+eq "$rc" 0 "init copies both tables once node B is empty"
+both "SELECT (SELECT count(*) FROM copied) || '|' || (SELECT count(*) FROM missed)" "2|1" "every row is on both nodes"
+converged "after the repeated first copy"
+pgduet teardown --yes --purge >/dev/null 2>&1 || fail "teardown after the repeated first copy"
+out="$(pgduet init --tables copied,missed --assume-synced 2>&1)"; rc=$?
+eq "$rc" 0 "init --assume-synced accepts identical tables"
+case "$out" in *"were not compared"*) pass "and says that it did not compare the rows" ;; *) fail "and says that it did not compare the rows: $out" ;; esac
+converged "after --assume-synced"
+pgduet teardown --yes --purge >/dev/null 2>&1 || fail "teardown after --assume-synced"
+sboth "DROP TABLE copied, missed"
 
 # connection strings in URI form, a password that needs quoting, and none of it
 # on the psql command line

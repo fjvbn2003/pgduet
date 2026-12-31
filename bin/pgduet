@@ -29,7 +29,8 @@ Commands
                 --tables a,b,...   tables to manage (schema-qualified or in public)
                 --all              every user table (all must have a primary key)
                 --copy-schema      copy the schema from the node that has it (pg_dump -s)
-                --assume-synced    both nodes already hold identical data; copy nothing
+                --assume-synced    both nodes already hold identical data; copy nothing.
+                                   The rows are not compared: run verify afterwards
                 --sync-timeout S   seconds to wait for the initial copy (default 3600)
   check       read-only replication health, exit 1 on degradation
                 --json | --prometheus
@@ -62,7 +63,8 @@ Commands
   wait        wait until each node has applied everything the other has written
                 --timeout S        (default 60)
   ddl         run the same SQL on node A, then on node B
-                "SQL" | -f FILE    statements to run (each node in one transaction)
+                "SQL" | -f FILE    statements to run (each node in one transaction).
+                                   Leave out BEGIN, COMMIT and ROLLBACK
                 --no-register      do not start managing tables the SQL created
                 A managed table that the SQL drops is no longer managed. Before a
                 DROP TABLE stop writing to that table and run "pgduet wait".
@@ -93,7 +95,8 @@ PGDUET_B_DSN is a psql argument that other local users can see: keep it out.
 PostgreSQL 16 or later on both nodes; the two nodes may run different major
 versions (docs/versions.md). init refuses older servers.
 
-Exit status: 0 ok, 1 error, 2 verify found a difference, 3 ddl or upgrade confirmed on A only.
+Exit status: 0 ok, 1 error, 2 verify found a difference, 3 ddl or upgrade confirmed on A only,
+or ddl failed on A after a COMMIT or ROLLBACK in the SQL itself.
 ddl also exits 1 when the SQL is in place on both nodes but a later step, such as
 regenerating the triggers, failed; the message says so.
 EOF
@@ -657,7 +660,10 @@ EOF
         [ "$sa" = "$sb" ] || die "table $t is defined differently on the two nodes (columns, types, NOT NULL or primary key)"
         has_a="$(table_has_rows a "$t")"; has_b="$(table_has_rows b "$t")"
         if [ "$has_a" = t ] && [ "$has_b" = t ]; then
-            [ "$assume" = 1 ] || die "table $t has rows on both nodes; pgduet cannot merge them. If the data is identical, pass --assume-synced"
+            [ "$assume" = 1 ] || die "table $t has rows on both nodes; pgduet cannot merge them. If every table is identical on both nodes, pass --assume-synced, which copies nothing. After an interrupted first copy empty the tables on the node that was being filled instead (docs/operations.md, \"When init was interrupted\")"
+        elif [ "$assume" = 1 ] && [ "$has_a" != "$has_b" ]; then
+            [ "$has_a" = t ] && src=A || src=B
+            die "table $t has rows on node $src only, so the nodes are not identical, and --assume-synced copies nothing. Load the same rows on the other node, or empty the tables there and run init without --assume-synced (docs/operations.md, \"When init was interrupted\"). Replication was not started"
         elif [ "$has_a" = t ]; then
             [ -z "$src" ] || [ "$src" = a ] || die "some tables have data only on A and others only on B; load one node first"
             src=a
@@ -683,7 +689,7 @@ EOF
         info "node $src has data: node $dst subscribes first and copies it"
         info "until init finishes, write ONLY to node $src"
         create_subscription "$dst" true
-        wait_tables_ready "$dst" "$sync_timeout" || die "initial copy did not finish within ${sync_timeout}s; it continues in the background. When 'pgduet status' shows no table in synchronisation, run on node $src: CREATE SUBSCRIPTION pgduet_sub ... WITH (origin = none, copy_data = false, streaming = off)"
+        wait_tables_ready "$dst" "$sync_timeout" || die "initial copy did not finish within ${sync_timeout}s; it continues in the background, but node $src does not receive the writes of node $dst. Start again with a longer --sync-timeout (docs/operations.md, \"When init was interrupted\")"
         local stray=0 n
         for t in $list; do
             n="$(q "$dst" -v t="$t" -v n="$(node_num "$dst")" <<'EOF'
@@ -700,6 +706,7 @@ EOF
     fi
 
     wait_sync 60 || warn "replication did not confirm a heartbeat within 60s; check 'pgduet status'"
+    [ "$assume" = 0 ] || warn "--assume-synced: the existing rows were not compared. Run 'pgduet verify --wait 60' before you rely on this pair"
     info "done. Tables: $(echo $list)"
 }
 
@@ -1354,6 +1361,13 @@ warn_unmanaged() {
     done
 }
 
+# Run SQL on a node in the one transaction that psql -1 opens. Prints "ended" if the SQL also ended a transaction
+# itself: psql cannot undo what such a COMMIT made permanent, nor statements that ran after it on their own.
+# Without QUIET psql prints the name of each completed statement, but not of its own BEGIN and COMMIT.
+run_ddl() {
+    printf '\\set QUIET off\n%s\n' "$2" | q "$1" -1 | awk '/^(COMMIT|ROLLBACK|PREPARE TRANSACTION)$/ && !n++ { print "ended" }'
+}
+
 cmd_ddl() {
     local sql="" file="" register=1
     while [ $# -gt 0 ]; do
@@ -1377,13 +1391,24 @@ cmd_ddl() {
     before="$(echo "SELECT qname || '#' || qname::regclass::oid FROM pgduet.candidate_tables();" | q a)"
 
     info "node A: running"
-    if ! printf '%s\n' "$sql" | q a -1 >/dev/null; then
-        die "the SQL failed on node A and was rolled back there; node B was not touched"
+    local ended
+    if ! ended="$(run_ddl a "$sql")"; then
+        [ -n "$ended" ] || die "the SQL failed on node A and was rolled back there; node B was not touched"
+        printf 'pgduet: error: the SQL failed on node A, but it contains its own COMMIT or ROLLBACK.\n' >&2
+        printf 'pgduet: a part of it can be in place there. Node B was not touched, so the two schemas can differ now.\n' >&2
+        printf 'pgduet: compare both nodes before you write to these tables. Undo that part on node A, or run it\n' >&2
+        printf 'pgduet: on node B with psql. Then run "pgduet upgrade", and ddl for the rest without COMMIT.\n' >&2
+        exit 3
     fi
     info "node B: running"
-    if ! printf '%s\n' "$sql" | q b -1 >/dev/null; then
-        printf 'pgduet: error: the SQL succeeded on node A but FAILED on node B (rolled back there).\n' >&2
-        printf 'pgduet: the two schemas now differ. Fix the cause and run the same SQL on node B only,\n' >&2
+    if ! ended="$(run_ddl b "$sql")"; then
+        if [ -z "$ended" ]; then
+            printf 'pgduet: error: the SQL succeeded on node A but FAILED on node B (rolled back there).\n' >&2
+            printf 'pgduet: the two schemas now differ. Fix the cause and run the same SQL on node B only,\n' >&2
+        else
+            printf 'pgduet: error: the SQL succeeded on node A but FAILED on node B. It contains its own COMMIT or\n' >&2
+            printf 'pgduet: ROLLBACK, so a part of it can be in place there. Fix the cause and run what is missing on node B only,\n' >&2
+        fi
         printf 'pgduet: or undo it on node A. Until then replication of the affected tables may stop.\n' >&2
         exit 3
     fi

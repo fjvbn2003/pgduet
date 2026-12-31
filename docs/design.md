@@ -151,7 +151,8 @@ new column yet; its apply worker retries until the DDL arrives.
 `copy_data = true`; when every table is ready the node with data subscribes
 with `copy_data = false`. Rows that already exist carry version
 `(2000-01-01, node 0)` from the column default, which costs no table rewrite.
-With data on both sides `init` refuses unless `--assume-synced` is given.
+With data on both sides `init` refuses unless `--assume-synced` is given. That
+option copies nothing, so it refuses a table that has rows on one node only.
 
 ## 7. Holes found and how they were handled
 

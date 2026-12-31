@@ -108,7 +108,7 @@ export PGDUET_A_DSN="host=db-a dbname=app user=postgres"
 export PGDUET_B_DSN="host=db-b dbname=app user=postgres"
 # passwords go in ~/.pgpass, not on the command line
 
-bin/pgduet init --tables orders,customers   # node A has the data; B gets the schema and a copy
+bin/pgduet init --tables orders,customers --copy-schema   # node A has the data; B gets the schema and a copy
 #   or: bin/pgduet init --all --copy-schema
 bin/pgduet status
 bin/pgduet verify --wait 60 --require-table public.orders --require-table public.customers
@@ -306,7 +306,9 @@ seconds from wiping node B until both nodes were identical (s8).
   tables, inheritance, unlogged tables and deferrable keys are refused.
 - Sequences that are not owned by a column of a managed table are not split.
 - DDL must go through `pgduet ddl`. If it fails on the second node the CLI
-  exits with status 3 and the schemas differ until you fix them.
+  exits with status 3 and the schemas differ until you fix them. Leave `BEGIN`,
+  `COMMIT` and `ROLLBACK` out of the SQL. With them a part can stay in place
+  after a failure, also on the first node.
 - **Dropping a table that still receives writes stops replication.** Stop
   writing to it on both nodes and run `pgduet wait` before
   `pgduet ddl "DROP TABLE ..."` ([procedure](docs/operations.md#drop-a-managed-table)).

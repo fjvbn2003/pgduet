@@ -174,7 +174,38 @@ bin/pgduet verify --diff --fk
 bin/pgduet purge --dry-run --tombstones '30 days' --conflicts '90 days'
 ```
 
-Schedule one change at a time across the pair. A DDL change can succeed on only one side (exit 3). Inspect both schemas before retrying. With exit 1 read the message: the SQL either failed on A and changed nothing, or is in place on both nodes and only the trigger regeneration failed. In the second case do not repeat the SQL. Remove the cause and run `bin/pgduet upgrade`. Upgrade installed SQL objects with `bin/pgduet upgrade` during a maintenance window after taking backups to get the SQL-side retention checks.
+Schedule one change at a time across the pair. A DDL change can succeed on only one side (exit 3). SQL with its own `COMMIT` or `ROLLBACK` can also leave a part on node A when it fails there. That ends with exit 3 too. Inspect both schemas before retrying. With exit 1 read the message: the SQL either failed on A and changed nothing, or is in place on both nodes and only the trigger regeneration failed. In the second case do not repeat the SQL. Remove the cause and run `bin/pgduet upgrade`. Upgrade installed SQL objects with `bin/pgduet upgrade` during a maintenance window after taking backups to get the SQL-side retention checks.
+
+### When init was interrupted
+
+`init` copies one table after another. If it is stopped or its
+`--sync-timeout` passes, some tables are complete on the node that was being
+filled and others are empty. A new `init` then finds rows on both nodes.
+`--assume-synced` does not help here, because it copies nothing.
+
+The example copies from A to B. Keep applications away from B.
+
+1. Remove the unfinished setup.
+
+   ```sh
+   bin/pgduet teardown --yes --purge
+   ```
+
+2. Check that B holds nothing but the copy. Then empty all selected tables
+   **on B** in one statement. A statement for one table fails if a foreign key
+   refers to it.
+
+   ```sql
+   TRUNCATE orders, customers;
+   ```
+
+3. Start again without `--copy-schema`, since B has the tables now. Allow
+   enough time for the copy, in seconds.
+
+   ```sh
+   bin/pgduet init --tables orders,customers --sync-timeout 36000
+   bin/pgduet verify --wait 60
+   ```
 
 ### When the subscription points to another slot
 
